@@ -1,10 +1,13 @@
-[gd_scene load_steps=21 format=3 uid="uid://track_indoor_01"]
+[gd_scene load_steps=24 format=3 uid="uid://track_indoor_01"]
 [ext_resource type="Script" path="res://scripts/kart_controller.gd" id="1_kart"]
 [ext_resource type="Script" path="res://scripts/pov_camera.gd" id="2_cam"]
 [ext_resource type="Script" path="res://scripts/hud_controls.gd" id="3_hud"]
 [ext_resource type="Script" path="res://scripts/lap_timer.gd" id="4_timer"]
 [ext_resource type="Script" path="res://scripts/steering_telemetry.gd" id="5_telem"]
 [ext_resource type="Script" path="res://scripts/track_trigger.gd" id="6_trig"]
+[ext_resource type="Script" path="res://scripts/garage_upgrades.gd" id="7_upgrades"]
+[ext_resource type="Script" path="res://scripts/race_manager.gd" id="8_race"]
+[ext_resource type="PackedScene" uid="uid://garage_ui_scene" path="res://scenes/garage_ui.tscn" id="9_garage_ui"]
 [sub_resource type="Environment" id="Environment_indoor"]
 background_mode = 1
 background_color = Color(0.05, 0.06, 0.08, 1)
@@ -78,6 +81,13 @@ environment = SubResource("Environment_indoor")
 script = ExtResource("4_timer")
 total_checkpoints = 2
 total_laps = 5
+[node name="GarageUpgrades" type="Node" parent="."]
+script = ExtResource("7_upgrades")
+[node name="RaceManager" type="Node" parent="." node_paths=PackedStringArray("lap_timer", "kart", "upgrades_node")]
+script = ExtResource("8_race")
+lap_timer = NodePath("../LapTimer")
+kart = NodePath("../PlayerKart")
+upgrades_node = NodePath("../GarageUpgrades")
 [node name="Floor" type="StaticBody3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 [node name="MeshInstance3D" type="MeshInstance3D" parent="Floor"]
@@ -259,6 +269,16 @@ offset_bottom = 68.0
 theme_override_font_sizes/font_size = 32
 text = "00 KM/H"
 horizontal_alignment = 1
+[node name="GarageButton" type="Button" parent="HUD"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -160.0
+offset_top = 24.0
+offset_right = -24.0
+offset_bottom = 72.0
+theme_override_font_sizes/font_size = 20
+text = "ГАРАЖ"
 [node name="BrakeButton" type="Button" parent="HUD"]
 anchors_preset = 2
 anchor_top = 1.0
@@ -281,7 +301,11 @@ offset_right = -40.0
 offset_bottom = -40.0
 theme_override_font_sizes/font_size = 24
 text = "GAS"
+[node name="GarageUI" parent="." node_paths=PackedStringArray("upgrades_node", "kart") instance=ExtResource("9_garage_ui")]
+upgrades_node = NodePath("../GarageUpgrades")
+kart = NodePath("../PlayerKart")
 [connection signal="button_down" from="HUD/BrakeButton" to="HUD" method="_on_brake_down"]
 [connection signal="button_up" from="HUD/BrakeButton" to="HUD" method="_on_brake_up"]
 [connection signal="button_down" from="HUD/GasButton" to="HUD" method="_on_throttle_down"]
 [connection signal="button_up" from="HUD/GasButton" to="HUD" method="_on_throttle_up"]
+[connection signal="pressed" from="HUD/GarageButton" to="GarageUI" method="toggle_garage"]
