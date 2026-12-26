@@ -8,6 +8,7 @@ extends CanvasLayer
 @export var brakes_btn: Button
 func _ready() -> void:
 visible = false
+layer = 10
 if has_node("/root/CareerManager"):
 get_node("/root/CareerManager").progress_changed.connect(_refresh_ui)
 _refresh_ui()
