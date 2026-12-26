@@ -19,7 +19,7 @@ jobs:
         with:
           lfs: true
 
-      - name: Generate placeholder iOS icon (1024x1024 & 120x120)
+      - name: Generate placeholder iOS icons (all sizes)
         run: |
           mkdir -p icons
           python3 -c "
@@ -33,11 +33,8 @@ jobs:
                           chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) +
                           chunk(b'IDAT', zlib.compress(raw)) +
                           chunk(b'IEND', b''))
-          make_png('icons/icon_120.png', 120, 120, 210, 30, 30)
-          make_png('icons/icon_152.png', 152, 152, 210, 30, 30)
-          make_png('icons/icon_167.png', 167, 167, 210, 30, 30)
-          make_png('icons/icon_180.png', 180, 180, 210, 30, 30)
-          make_png('icons/icon_1024.png', 1024, 1024, 210, 30, 30)
+          for s in [20, 29, 40, 58, 60, 76, 80, 87, 114, 120, 152, 167, 180, 1024]:
+              make_png(f'icons/icon_{s}.png', s, s, 210, 30, 30)
           "
 
       - name: Download Godot 4 & iOS Export Templates
