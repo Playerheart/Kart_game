@@ -19,6 +19,27 @@ jobs:
         with:
           lfs: true
 
+      - name: Generate placeholder iOS icon (1024x1024 & 120x120)
+        run: |
+          mkdir -p icons
+          python3 -c "
+          import zlib, struct
+          def make_png(path, w, h, r, g, b):
+              raw = b''.join(b'\x00' + bytes([r, g, b]) * w for _ in range(h))
+              def chunk(t, d):
+                  return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+              with open(path, 'wb') as f:
+                  f.write(b'\x89PNG\r\n\x1a\n' +
+                          chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) +
+                          chunk(b'IDAT', zlib.compress(raw)) +
+                          chunk(b'IEND', b''))
+          make_png('icons/icon_120.png', 120, 120, 210, 30, 30)
+          make_png('icons/icon_152.png', 152, 152, 210, 30, 30)
+          make_png('icons/icon_167.png', 167, 167, 210, 30, 30)
+          make_png('icons/icon_180.png', 180, 180, 210, 30, 30)
+          make_png('icons/icon_1024.png', 1024, 1024, 210, 30, 30)
+          "
+
       - name: Download Godot 4 & iOS Export Templates
         run: |
           GODOT_VERSION="4.3-stable"
@@ -52,18 +73,9 @@ jobs:
             exit 1
           fi
 
-          # Проверка целостности project.pbxproj (диагностика для Xcode)
           echo "=== Checking project.pbxproj ==="
           plutil -lint KartPOV.xcodeproj/project.pbxproj || true
-
-          # Авто-фикс пустого TEAM_ID и невалидных строк, если Godot оставил артефакты
           sed -i '' 's/DEVELOPMENT_TEAM = ;/DEVELOPMENT_TEAM = "";/g' KartPOV.xcodeproj/project.pbxproj || true
-
-          # Если pbxproj всё равно не читается (баг парсера Xcode), показываем первые строки
-          if ! plutil -lint KartPOV.xcodeproj/project.pbxproj > /dev/null 2>&1; then
-            echo "::error::project.pbxproj failed plutil check!"
-            head -n 30 KartPOV.xcodeproj/project.pbxproj
-          fi
 
           xcodebuild -project KartPOV.xcodeproj \
             -scheme KartPOV \
