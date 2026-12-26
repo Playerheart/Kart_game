@@ -37,32 +37,53 @@ jobs:
 
       - name: Export iOS Xcode Project
         run: |
+          set -o pipefail
           mkdir -p build/iOS
-          /Applications/Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/iOS/KartPOV.ipa 2>&1 | tee build/godot.log || true
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/iOS/KartPOV.ipa 2>&1 | tee build/godot.log
           ls -la build/iOS/
 
-      - name: Build Unsigned .app & Pack into .ipa
+      - name: Fix Xcode project & Build Unsigned IPA
         run: |
+          set -o pipefail
           cd build/iOS
-          if [ -d "KartPOV.xcodeproj" ]; then
-            xcodebuild -project KartPOV.xcodeproj \
-              -scheme KartPOV \
-              -configuration Release \
-              -destination 'generic/platform=iOS' \
-              -derivedDataPath DerivedData \
-              CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY="" \
-              build 2>&1 | tee ../xcode.log
 
-            mkdir -p Payload
-            cp -r DerivedData/Build/Products/Release-iphoneos/KartPOV.app Payload/KartPOV.app
-            zip -r9 KartPOV_Unsigned.ipa Payload
-            rm -rf Payload
-          else
-            echo "Xcode project not found! Check build/godot.log"
+          if [ ! -d "KartPOV.xcodeproj" ]; then
+            echo "::error::Xcode project KartPOV.xcodeproj not found! Check build/godot.log"
             exit 1
           fi
+
+          # Проверка целостности project.pbxproj (диагностика для Xcode)
+          echo "=== Checking project.pbxproj ==="
+          plutil -lint KartPOV.xcodeproj/project.pbxproj || true
+
+          # Авто-фикс пустого TEAM_ID и невалидных строк, если Godot оставил артефакты
+          sed -i '' 's/DEVELOPMENT_TEAM = ;/DEVELOPMENT_TEAM = "";/g' KartPOV.xcodeproj/project.pbxproj || true
+
+          # Если pbxproj всё равно не читается (баг парсера Xcode), показываем первые строки
+          if ! plutil -lint KartPOV.xcodeproj/project.pbxproj > /dev/null 2>&1; then
+            echo "::error::project.pbxproj failed plutil check!"
+            head -n 30 KartPOV.xcodeproj/project.pbxproj
+          fi
+
+          xcodebuild -project KartPOV.xcodeproj \
+            -scheme KartPOV \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee ../xcode.log
+
+          if [ ! -d "DerivedData/Build/Products/Release-iphoneos/KartPOV.app" ]; then
+            echo "::error::KartPOV.app was not generated!"
+            exit 1
+          fi
+
+          mkdir -p Payload
+          cp -r DerivedData/Build/Products/Release-iphoneos/KartPOV.app Payload/KartPOV.app
+          zip -r9 KartPOV_Unsigned.ipa Payload
+          rm -rf Payload
 
       - name: Extract & Summarize Errors (on failure)
         if: failure()
@@ -71,14 +92,18 @@ jobs:
           touch build/errors.txt
 
           if [ -f build/godot.log ]; then
-            echo "=== GODOT LOG ===" >> build/errors.txt
-            tail -n 50 build/godot.log >> build/errors.txt
+            echo "=== GODOT LOG (Errors & Tail) ===" >> build/errors.txt
+            tail -n 60 build/godot.log >> build/errors.txt
           fi
 
           if [ -f build/xcode.log ]; then
-            echo "=== XCODE ERRORS ===" >> build/errors.txt
-            grep -iE "error:|fatal error:|BUILD FAILED" build/xcode.log | tail -n 50 >> build/errors.txt || true
+            echo "" >> build/errors.txt
+            echo "=== XCODE LOG (Errors & Tail) ===" >> build/errors.txt
+            grep -iE "error:|fatal error:|reason:|BUILD FAILED|unable to read" build/xcode.log | tail -n 60 >> build/errors.txt || tail -n 60 build/xcode.log >> build/errors.txt
           fi
+
+          echo "=== ERRORS SUMMARY ==="
+          cat build/errors.txt
 
           echo "### 🚨 Ошибки сборки" >> $GITHUB_STEP_SUMMARY
           printf '\x60\x60\x60text\n' >> $GITHUB_STEP_SUMMARY
