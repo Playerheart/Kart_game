@@ -1,0 +1,101 @@
+name: Build Unsigned iOS IPA (Godot 4)
+
+on:
+  workflow_dispatch: # Запуск вручную по кнопке в GitHub Actions
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Export Godot 4 & Package Unsigned IPA
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Download Godot 4 & iOS Export Templates
+        run: |
+          GODOT_VERSION="4.3-stable"
+          echo "Downloading Godot ${GODOT_VERSION}..."
+          curl -L -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_macos.universal.zip"
+          unzip -q godot.zip
+          mv Godot.app /Applications/Godot.app
+          rm godot.zip
+
+          echo "Downloading Export Templates..."
+          mkdir -p "$HOME/Library/Application Support/Godot/export_templates/4.3.stable"
+          curl -L -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -q templates.tpz
+          mv templates/* "$HOME/Library/Application Support/Godot/export_templates/4.3.stable/"
+          rm -rf templates templates.tpz
+
+      - name: Export iOS Xcode Project
+        run: |
+          mkdir -p build/iOS
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/iOS/KartPOV.ipa 2>&1 | tee build/godot.log || true
+          ls -la build/iOS/
+
+      - name: Build Unsigned .app & Pack into .ipa
+        run: |
+          cd build/iOS
+          if [ -d "KartPOV.xcodeproj" ]; then
+            xcodebuild -project KartPOV.xcodeproj \
+              -scheme KartPOV \
+              -configuration Release \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath DerivedData \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build 2>&1 | tee ../xcode.log
+
+            mkdir -p Payload
+            cp -r DerivedData/Build/Products/Release-iphoneos/KartPOV.app Payload/KartPOV.app
+            zip -r9 KartPOV_Unsigned.ipa Payload
+            rm -rf Payload
+          else
+            echo "Xcode project not found! Check build/godot.log"
+            exit 1
+          fi
+
+      - name: Extract & Summarize Errors (on failure)
+        if: failure()
+        run: |
+          mkdir -p build
+          touch build/errors.txt
+
+          if [ -f build/godot.log ]; then
+            echo "=== GODOT LOG ===" >> build/errors.txt
+            tail -n 50 build/godot.log >> build/errors.txt
+          fi
+
+          if [ -f build/xcode.log ]; then
+            echo "=== XCODE ERRORS ===" >> build/errors.txt
+            grep -iE "error:|fatal error:|BUILD FAILED" build/xcode.log | tail -n 50 >> build/errors.txt || true
+          fi
+
+          echo "### 🚨 Ошибки сборки" >> $GITHUB_STEP_SUMMARY
+          printf '\x60\x60\x60text\n' >> $GITHUB_STEP_SUMMARY
+          cat build/errors.txt >> $GITHUB_STEP_SUMMARY
+          printf '\n\x60\x60\x60\n' >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload Errors Report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Build-Errors-Summary
+          path: build/errors.txt
+          retention-days: 7
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KartPOV-Unsigned-IPA
+          path: build/iOS/KartPOV_Unsigned.ipa
+          retention-days: 14
