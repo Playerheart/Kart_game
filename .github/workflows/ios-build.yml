@@ -3,6 +3,9 @@ name: Build Unsigned iOS IPA (Godot 4)
 on:
   workflow_dispatch: # Запуск вручную по кнопке в GitHub Actions
 
+permissions:
+  contents: write # Необходимо для создания Pre-release и загрузки .ipa
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -133,3 +136,13 @@ jobs:
           name: KartPOV-Unsigned-IPA
           path: build/iOS/KartPOV_Unsigned.ipa
           retention-days: 14
+
+      - name: Create Pre-release & Upload IPA
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: KartPOV v1.0.${{ github.run_number }}
+          body: "Автоматическая сборка unsigned iOS IPA (Godot 4.3)."
+          prerelease: true
+          files: build/iOS/KartPOV_Unsigned.ipa
