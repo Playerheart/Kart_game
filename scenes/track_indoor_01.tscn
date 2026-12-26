@@ -1,60 +1,83 @@
-[gd_scene load_steps=16 format=3 uid="uid://track_indoor_01"]
+[gd_scene load_steps=21 format=3 uid="uid://track_indoor_01"]
 [ext_resource type="Script" path="res://scripts/kart_controller.gd" id="1_kart"]
 [ext_resource type="Script" path="res://scripts/pov_camera.gd" id="2_cam"]
 [ext_resource type="Script" path="res://scripts/hud_controls.gd" id="3_hud"]
+[ext_resource type="Script" path="res://scripts/lap_timer.gd" id="4_timer"]
+[ext_resource type="Script" path="res://scripts/steering_telemetry.gd" id="5_telem"]
+[ext_resource type="Script" path="res://scripts/track_trigger.gd" id="6_trig"]
 [sub_resource type="Environment" id="Environment_indoor"]
 background_mode = 1
-background_color = Color(0.06, 0.07, 0.09, 1)
+background_color = Color(0.05, 0.06, 0.08, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.28, 0.31, 0.38, 1)
-ambient_light_energy = 0.75
+ambient_light_color = Color(0.3, 0.33, 0.4, 1)
+ambient_light_energy = 0.85
 glow_enabled = true
-glow_intensity = 0.65
+glow_intensity = 0.7
 glow_bloom = 0.25
 [sub_resource type="StandardMaterial3D" id="Mat_floor"]
-albedo_color = Color(0.14, 0.15, 0.17, 1)
-roughness = 0.28
-metallic = 0.15
+albedo_color = Color(0.12, 0.13, 0.15, 1)
+roughness = 0.22
+metallic = 0.2
 [sub_resource type="BoxMesh" id="Mesh_floor"]
 material = SubResource("Mat_floor")
-size = Vector3(80, 1, 120)
+size = Vector3(80, 1, 140)
 [sub_resource type="BoxShape3D" id="Shape_floor"]
-size = Vector3(80, 1, 120)
+size = Vector3(80, 1, 140)
 [sub_resource type="StandardMaterial3D" id="Mat_wall"]
-albedo_color = Color(0.18, 0.19, 0.22, 1)
+albedo_color = Color(0.22, 0.23, 0.25, 1)
 roughness = 0.85
 [sub_resource type="BoxMesh" id="Mesh_wall_long"]
 material = SubResource("Mat_wall")
-size = Vector3(1, 8, 120)
+size = Vector3(1, 8, 140)
 [sub_resource type="BoxShape3D" id="Shape_wall_long"]
-size = Vector3(1, 8, 120)
+size = Vector3(1, 8, 140)
+[sub_resource type="StandardMaterial3D" id="Mat_tire_barrier"]
+albedo_color = Color(0.08, 0.08, 0.09, 1)
+roughness = 0.75
+[sub_resource type="BoxMesh" id="Mesh_barrier"]
+material = SubResource("Mat_tire_barrier")
+size = Vector3(1.2, 0.8, 140)
 [sub_resource type="StandardMaterial3D" id="Mat_neon"]
 albedo_color = Color(1, 0.98, 0.92, 1)
 emission_enabled = true
-emission = Color(0.9, 0.95, 1, 1)
-emission_energy_multiplier = 3.5
+emission = Color(0.92, 0.96, 1, 1)
+emission_energy_multiplier = 4.0
 [sub_resource type="BoxMesh" id="Mesh_neon"]
 material = SubResource("Mat_neon")
-size = Vector3(14, 0.2, 0.8)
+size = Vector3(14, 0.15, 0.6)
 [sub_resource type="StandardMaterial3D" id="Mat_kart_red"]
-albedo_color = Color(0.82, 0.12, 0.12, 1)
-roughness = 0.35
-metallic = 0.25
+albedo_color = Color(0.85, 0.1, 0.1, 1)
+roughness = 0.3
+metallic = 0.3
 [sub_resource type="BoxMesh" id="Mesh_chassis"]
 material = SubResource("Mat_kart_red")
 size = Vector3(1.1, 0.28, 1.8)
 [sub_resource type="BoxShape3D" id="Shape_kart"]
 size = Vector3(1.1, 0.5, 1.8)
 [sub_resource type="StandardMaterial3D" id="Mat_wheel"]
-albedo_color = Color(0.08, 0.08, 0.09, 1)
-roughness = 0.65
+albedo_color = Color(0.06, 0.06, 0.07, 1)
+roughness = 0.6
 [sub_resource type="TorusMesh" id="Mesh_steering"]
 material = SubResource("Mat_wheel")
 inner_radius = 0.11
 outer_radius = 0.16
+[sub_resource type="ViewportTexture" id="Tex_telemetry"]
+viewport_path = NodePath("PlayerKart/SteeringWheel/TelemetryViewport")
+[sub_resource type="StandardMaterial3D" id="Mat_screen"]
+shading_mode = 0
+albedo_texture = SubResource("Tex_telemetry")
+[sub_resource type="QuadMesh" id="Mesh_screen"]
+material = SubResource("Mat_screen")
+size = Vector2(0.14, 0.075)
+[sub_resource type="BoxShape3D" id="Shape_trigger"]
+size = Vector3(24, 3, 2)
 [node name="TrackIndoor01" type="Node3D"]
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_indoor")
+[node name="LapTimer" type="Node" parent="."]
+script = ExtResource("4_timer")
+total_checkpoints = 2
+total_laps = 5
 [node name="Floor" type="StaticBody3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 [node name="MeshInstance3D" type="MeshInstance3D" parent="Floor"]
@@ -62,40 +85,66 @@ mesh = SubResource("Mesh_floor")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Floor"]
 shape = SubResource("Shape_floor")
 [node name="WallLeft" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18, 3.5, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16, 3.5, 0)
 [node name="MeshInstance3D" type="MeshInstance3D" parent="WallLeft"]
 mesh = SubResource("Mesh_wall_long")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="WallLeft"]
 shape = SubResource("Shape_wall_long")
+[node name="BarrierLeft" type="MeshInstance3D" parent="WallLeft"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.0, -3.1, 0)
+mesh = SubResource("Mesh_barrier")
 [node name="WallRight" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18, 3.5, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 3.5, 0)
 [node name="MeshInstance3D" type="MeshInstance3D" parent="WallRight"]
 mesh = SubResource("Mesh_wall_long")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="WallRight"]
 shape = SubResource("Shape_wall_long")
+[node name="BarrierRight" type="MeshInstance3D" parent="WallRight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.0, -3.1, 0)
+mesh = SubResource("Mesh_barrier")
 [node name="CeilingLights" type="Node3D" parent="."]
 [node name="Neon1" type="MeshInstance3D" parent="CeilingLights"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.5, -10)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.2, 20)
 mesh = SubResource("Mesh_neon")
 [node name="Omni1" type="OmniLight3D" parent="CeilingLights/Neon1"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.8, 0)
-light_energy = 2.8
-omni_range = 28.0
+light_energy = 3.0
+omni_range = 32.0
 [node name="Neon2" type="MeshInstance3D" parent="CeilingLights"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.5, -35)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.2, -10)
 mesh = SubResource("Mesh_neon")
 [node name="Omni2" type="OmniLight3D" parent="CeilingLights/Neon2"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.8, 0)
-light_energy = 2.8
-omni_range = 28.0
+light_energy = 3.0
+omni_range = 32.0
 [node name="Neon3" type="MeshInstance3D" parent="CeilingLights"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.5, 15)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7.2, -40)
 mesh = SubResource("Mesh_neon")
 [node name="Omni3" type="OmniLight3D" parent="CeilingLights/Neon3"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.8, 0)
-light_energy = 2.8
-omni_range = 28.0
-[node name="PlayerKart" type="CharacterBody3D" parent="." node_paths=PackedStringArray("steering_wheel")]
+light_energy = 3.0
+omni_range = 32.0
+[node name="StartFinishLine" type="Area3D" parent="." node_paths=PackedStringArray("lap_timer")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 18)
+script = ExtResource("6_trig")
+lap_timer = NodePath("../LapTimer")
+is_start_finish = true
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StartFinishLine"]
+shape = SubResource("Shape_trigger")
+[node name="Checkpoint0" type="Area3D" parent="." node_paths=PackedStringArray("lap_timer")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, -15)
+script = ExtResource("6_trig")
+lap_timer = NodePath("../LapTimer")
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Checkpoint0"]
+shape = SubResource("Shape_trigger")
+[node name="Checkpoint1" type="Area3D" parent="." node_paths=PackedStringArray("lap_timer")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, -45)
+script = ExtResource("6_trig")
+lap_timer = NodePath("../LapTimer")
+checkpoint_index = 1
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Checkpoint1"]
+shape = SubResource("Shape_trigger")
+[node name="PlayerKart" type="CharacterBody3D" parent="." groups=["player_kart"] node_paths=PackedStringArray("steering_wheel")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 25)
 script = ExtResource("1_kart")
 steering_wheel = NodePath("SteeringWheel")
@@ -106,6 +155,90 @@ mesh = SubResource("Mesh_chassis")
 [node name="SteeringWheel" type="MeshInstance3D" parent="PlayerKart"]
 transform = Transform3D(1, 0, 0, 0, 0.642788, -0.766044, 0, 0.766044, 0.642788, 0, 0.52, -0.45)
 mesh = SubResource("Mesh_steering")
+[node name="SteeringTelemetry" type="Node3D" parent="PlayerKart/SteeringWheel" node_paths=PackedStringArray("kart", "lap_timer", "speed_label", "current_lap_label", "best_lap_label", "delta_label", "delta_bg", "rpm_bar")]
+script = ExtResource("5_telem")
+kart = NodePath("../..")
+lap_timer = NodePath("../../../LapTimer")
+speed_label = NodePath("../TelemetryViewport/UI/SpeedLabel")
+current_lap_label = NodePath("../TelemetryViewport/UI/CurrentLapLabel")
+best_lap_label = NodePath("../TelemetryViewport/UI/BestLapLabel")
+delta_label = NodePath("../TelemetryViewport/UI/DeltaBG/DeltaLabel")
+delta_bg = NodePath("../TelemetryViewport/UI/DeltaBG")
+rpm_bar = NodePath("../TelemetryViewport/UI/RPMBar")
+[node name="ScreenMesh" type="MeshInstance3D" parent="PlayerKart/SteeringWheel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0.02)
+mesh = SubResource("Mesh_screen")
+[node name="TelemetryViewport" type="SubViewport" parent="PlayerKart/SteeringWheel"]
+size = Vector2i(256, 128)
+render_target_update_mode = 4
+[node name="UI" type="Control" parent="PlayerKart/SteeringWheel/TelemetryViewport"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+[node name="BG" type="ColorRect" parent="PlayerKart/SteeringWheel/TelemetryViewport/UI"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.02, 0.08, 0.14, 1)
+[node name="RPMBar" type="ProgressBar" parent="PlayerKart/SteeringWheel/TelemetryViewport/UI"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 16.0
+show_percentage = false
+[node name="SpeedLabel" type="Label" parent="PlayerKart/SteeringWheel/TelemetryViewport/UI"]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -60.0
+offset_top = 18.0
+offset_right = 60.0
+offset_bottom = 78.0
+theme_override_font_sizes/font_size = 44
+text = "00"
+horizontal_alignment = 1
+[node name="CurrentLapLabel" type="Label" parent="PlayerKart/SteeringWheel/TelemetryViewport/UI"]
+layout_mode = 1
+offset_left = 8.0
+offset_top = 80.0
+offset_right = 120.0
+offset_bottom = 102.0
+theme_override_font_sizes/font_size = 16
+text = "00:00.00"
+[node name="BestLapLabel" type="Label" parent="PlayerKart/SteeringWheel/TelemetryViewport/UI"]
+layout_mode = 1
+offset_left = 8.0
+offset_top = 102.0
+offset_right = 120.0
+offset_bottom = 124.0
+theme_override_font_sizes/font_size = 14
+text = "--:--.--"
+[node name="DeltaBG" type="ColorRect" parent="PlayerKart/SteeringWheel/TelemetryViewport/UI"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -90.0
+offset_top = -42.0
+offset_right = -6.0
+offset_bottom = -6.0
+color = Color(0.15, 0.15, 0.15, 1)
+[node name="DeltaLabel" type="Label" parent="PlayerKart/SteeringWheel/TelemetryViewport/UI/DeltaBG"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_font_sizes/font_size = 20
+text = "0.00"
+horizontal_alignment = 1
+vertical_alignment = 1
 [node name="POVCamera" type="Camera3D" parent="PlayerKart" node_paths=PackedStringArray("kart")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.88, 0.12)
 current = true
