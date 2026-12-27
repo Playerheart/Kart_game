@@ -79,7 +79,7 @@ var touch_throttle: float = 0.0
 var touch_brake: float = 0.0
 var current_forward_speed: float = 0.0
 var current_side_speed: float = 0.0
-var current_rpm_ratio: float = 0.16
+var current_rpm_ratio: float = 0.10
 var longitudinal_g: float = 0.0
 var lateral_g: float = 0.0
 var controls_paused: bool = false
@@ -91,7 +91,6 @@ var _clutch_lock: float = 0.0
 var _throttle_smooth: float = 0.0
 var _brake_smooth: float = 0.0
 var _prev_forward_vel: float = 0.0
-var _prev_side_vel: float = 0.0
 var _angular_vel: float = 0.0
 var _rear_locked: bool = false
 var _grip_loss_timer: float = 0.0
@@ -180,7 +179,8 @@ func _build_collider() -> void:
 	var shp := BoxShape3D.new()
 	shp.size = Vector3(1.32, 0.56, 1.84)
 	col.shape = shp
-	col.position = Vector3(0.0, 0.30, -0.11)
+	# Низ коллайдера на -0.012: на полу y=0.0 карт стоит ровно на асфальте (y=0.012)
+	col.position = Vector3(0.0, 0.268, -0.11)
 	add_child(col)
 
 
@@ -206,6 +206,7 @@ func _build_under_kart_shadow() -> void:
 	qm.material = smat
 	var sh := MeshInstance3D.new()
 	sh.mesh = qm
+	# Локальный y=0.018 => мировой y=0.030 (выше асфальта 0.012 и полосы старт/финиш 0.025)
 	sh.position = Vector3(0.0, 0.018, -0.11)
 	sh.rotation.x = -PI * 0.5
 	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -534,12 +535,12 @@ func _update_driver_ik() -> void:
 	if _wheel_mount == null or _steering_wheel == null:
 		return
 
-	# Лёгкое смещение корпуса от поперечных и продольных перегрузок
+	# Смещение и наклон корпуса наружу от поперечных и продольных перегрузок
 	var sway_x: float = clampf(-lateral_g * 0.014, -0.018, 0.018)
 	var sway_z: float = clampf(-longitudinal_g * 0.018, -0.016, 0.018)
 	if _driver_torso != null:
 		_driver_torso.position = Vector3(sway_x, 0.0, sway_z)
-		_driver_torso.rotation.z = clampf(-lateral_g * 0.045, -0.06, 0.06)
+		_driver_torso.rotation.z = clampf(lateral_g * 0.045, -0.06, 0.06)
 
 	# --- Руки (2-bone IK к запястьям на ободе руля) ---
 	var col_xform: Transform3D = _wheel_mount.transform * _steering_wheel.transform
@@ -732,8 +733,11 @@ func _read_tilt_axis() -> Vector3:
 
 
 func apply_collision_impulse(impulse_world: Vector3, hit_pos_world: Vector3) -> void:
-	var dv_x: float = impulse_world.x / total_mass_kg
-	var dv_z: float = impulse_world.z / total_mass_kg
+	if not impulse_world.is_finite() or not hit_pos_world.is_finite():
+		return
+	var mass_safe: float = maxf(60.0, total_mass_kg)
+	var dv_x: float = impulse_world.x / mass_safe
+	var dv_z: float = impulse_world.z / mass_safe
 	velocity.x += dv_x
 	velocity.z += dv_z
 	var imp_h := Vector3(impulse_world.x, 0.0, impulse_world.z)
@@ -746,7 +750,7 @@ func apply_collision_impulse(impulse_world: Vector3, hit_pos_world: Vector3) -> 
 		_angular_vel = clampf(_angular_vel + yaw_lever * dv_mag * opponent_yaw_kick, -4.8, 4.8)
 		_grip_loss_timer = maxf(_grip_loss_timer, clampf(dv_mag * 0.055, 0.08, 0.34))
 		if _hit_cooldown <= 0.0:
-			var intensity: float = clampf(dv_mag / (max_speed * 0.65), 0.15, 1.0)
+			var intensity: float = clampf(dv_mag / maxf(1.0, max_speed * 0.65), 0.15, 1.0)
 			wall_hit.emit(intensity)
 			kart_hit.emit(intensity)
 			_hit_cooldown = 0.24
@@ -756,10 +760,15 @@ func reset_to_start() -> void:
 	global_position = Vector3(0.0, 0.06, 20.0)
 	rotation = Vector3.ZERO
 	velocity = Vector3.ZERO
+	throttle_input = 0.0
+	brake_input = 0.0
+	steer_input = 0.0
+	slider_steer_value = 0.0
+	touch_throttle = 0.0
+	touch_brake = 0.0
 	current_forward_speed = 0.0
 	current_side_speed = 0.0
 	_prev_forward_vel = 0.0
-	_prev_side_vel = 0.0
 	longitudinal_g = 0.0
 	lateral_g = 0.0
 	_angular_vel = 0.0
@@ -768,9 +777,15 @@ func reset_to_start() -> void:
 	_hit_cooldown = 0.0
 	_throttle_smooth = 0.0
 	_brake_smooth = 0.0
+	_wheel_bump_phase = 0.0
 	_engine_rpm = engine_idle_rpm
 	_clutch_lock = 0.0
-	current_rpm_ratio = 0.16
+	current_rpm_ratio = 0.10
+	for w in [_front_spin_l, _front_spin_r, _rear_spin_l, _rear_spin_r]:
+		if w != null:
+			w.rotation = Vector3.ZERO
+	if _spark_particles != null:
+		_spark_particles.emitting = false
 	_update_visuals(0.0)
 
 
@@ -790,9 +805,19 @@ func _physics_process(delta: float) -> void:
 
 func _read_inputs(delta: float) -> void:
 	var sm: Node = get_node_or_null("/root/SettingsManager")
-	var steer_mode: int = int(sm.get("steer_mode")) if sm != null else 1
-	var sens: float = float(sm.get("steer_sensitivity")) if sm != null else 1.65
-	var inv: float = -1.0 if (sm != null and bool(sm.get("gyro_invert"))) else 1.0
+	var steer_mode: int = 1
+	var sens: float = 1.65
+	var inv: float = 1.0
+	if sm != null:
+		var sm_v: Variant = sm.get("steer_mode")
+		if sm_v != null:
+			steer_mode = int(sm_v)
+		var sens_v: Variant = sm.get("steer_sensitivity")
+		if sens_v != null and is_finite(float(sens_v)):
+			sens = float(sens_v)
+		var inv_v: Variant = sm.get("gyro_invert")
+		if inv_v != null and bool(inv_v):
+			inv = -1.0
 
 	var target_steer: float = 0.0
 	if steer_mode == 0 and OS.has_feature("mobile"):
@@ -803,8 +828,11 @@ func _read_inputs(delta: float) -> void:
 		var orient: int = DisplayServer.screen_get_orientation()
 		var orient_sign: float = -1.0 if orient == DisplayServer.SCREEN_REVERSE_LANDSCAPE else 1.0
 		var tilt_val: float = (raw.y - _gyro_zero) / 9.81 * 2.4 * sens * inv * orient_sign
-		if absf(tilt_val) < 0.04:
+		var deadzone: float = 0.04
+		if absf(tilt_val) < deadzone:
 			tilt_val = 0.0
+		else:
+			tilt_val = signf(tilt_val) * (absf(tilt_val) - deadzone) / (1.0 - deadzone)
 		target_steer = clampf(tilt_val, -1.0, 1.0)
 	else:
 		target_steer = slider_steer_value
@@ -826,12 +854,12 @@ func _read_inputs(delta: float) -> void:
 func _gx270_torque_curve(rpm: float) -> float:
 	# Кривая крутящего момента Honda GX270 (пик 19.1 Н·м @ 2500 об/мин, 6.3 кВт @ 3600 об/мин, отсечка 3850)
 	if rpm <= 2500.0:
-		var t_low: float = clampf((rpm - engine_idle_rpm) / (2500.0 - engine_idle_rpm), 0.0, 1.0)
+		var t_low: float = clampf((rpm - engine_idle_rpm) / maxf(1.0, 2500.0 - engine_idle_rpm), 0.0, 1.0)
 		return engine_peak_torque_nm * lerpf(0.76, 1.0, t_low)
 	if rpm <= 3600.0:
 		var t_mid: float = (rpm - 2500.0) / (3600.0 - 2500.0)
 		return engine_peak_torque_nm * lerpf(1.0, 0.874, t_mid)
-	var t_gov: float = clampf((rpm - 3600.0) / (engine_max_rpm + 90.0 - 3600.0), 0.0, 1.0)
+	var t_gov: float = clampf((rpm - 3600.0) / maxf(1.0, engine_max_rpm + 90.0 - 3600.0), 0.0, 1.0)
 	return engine_peak_torque_nm * 0.874 * (1.0 - t_gov)
 
 
@@ -841,21 +869,27 @@ func _apply_physics(delta: float) -> void:
 	else:
 		velocity.y = 0.0
 
-	var forward_dir: Vector3 = -global_transform.basis.z
-	var right_dir: Vector3 = global_transform.basis.x
+	var mass_safe: float = maxf(60.0, total_mass_kg)
+	var prev_fwd_dir: Vector3 = -global_transform.basis.z
+	var prev_right_dir: Vector3 = global_transform.basis.x
+	var world_h_vel := Vector3(velocity.x, 0.0, velocity.z)
 
-	var forward_vel: float = velocity.dot(forward_dir)
-	var side_vel: float = velocity.dot(right_dir)
+	var forward_vel: float = world_h_vel.dot(prev_fwd_dir)
+	var side_vel: float = world_h_vel.dot(prev_right_dir)
 
 	# Перенос веса между осями (положительный при торможении -> разгрузка задней оси)
 	var long_accel_est: float = clampf(longitudinal_g * _gravity, -7.5, 7.5)
-	var weight_transfer_n: float = total_mass_kg * (-long_accel_est) * cg_height_m / wheelbase_m
-	var rear_load_n: float = clampf(total_mass_kg * _gravity * (1.0 - front_weight_fraction) - weight_transfer_n, total_mass_kg * _gravity * 0.25, total_mass_kg * _gravity * 0.82)
-	var front_load_ratio: float = clampf(1.0 - (rear_load_n / (total_mass_kg * _gravity)), 0.26, 0.72)
+	var weight_transfer_n: float = mass_safe * (-long_accel_est) * cg_height_m / maxf(0.4, wheelbase_m)
+	var rear_load_n: float = clampf(
+		mass_safe * _gravity * (1.0 - front_weight_fraction) - weight_transfer_n,
+		mass_safe * _gravity * 0.25,
+		mass_safe * _gravity * 0.82
+	)
+	var front_load_ratio: float = clampf(1.0 - (rear_load_n / (mass_safe * _gravity)), 0.26, 0.72)
 
-	# Обороты и центробежное сцепление (минимум торможения двигателем под сброс газа)
+	# Обороты и центробежное сцепление (при блокировке задней оси колесо останавливается)
 	var final_ratio: float = 3.11
-	var wheel_rpm: float = absf(forward_vel) / (TAU * REAR_WHEEL_RADIUS) * 60.0
+	var wheel_rpm: float = 0.0 if _rear_locked else (absf(forward_vel) / (TAU * REAR_WHEEL_RADIUS) * 60.0)
 	var driven_rpm: float = wheel_rpm * final_ratio
 	# Анти-газ/тормоз (характерно для прокатного Sodi RT10 при сильном нажатии тормоза)
 	var eff_throttle: float = _throttle_smooth
@@ -866,14 +900,14 @@ func _apply_physics(delta: float) -> void:
 	if eff_throttle > 0.02:
 		target_rpm = maxf(target_rpm, lerpf(engine_idle_rpm, clutch_lock_rpm + 220.0, eff_throttle))
 	_engine_rpm = lerpf(_engine_rpm, clampf(target_rpm, engine_idle_rpm, engine_max_rpm + 90.0), clampf(delta * 8.5, 0.0, 1.0))
-	_clutch_lock = clampf((_engine_rpm - clutch_engage_rpm) / (clutch_lock_rpm - clutch_engage_rpm), 0.0, 1.0)
+	_clutch_lock = clampf((_engine_rpm - clutch_engage_rpm) / maxf(1.0, clutch_lock_rpm - clutch_engage_rpm), 0.0, 1.0)
 
 	# Тяга двигателя
 	if eff_throttle > 0.01 and forward_vel >= -0.4:
 		var eng_tq: float = _gx270_torque_curve(_engine_rpm)
 		var wheel_force: float = (eng_tq * final_ratio / REAR_WHEEL_RADIUS) * eff_throttle * lerpf(0.55, 1.0, _clutch_lock) * drivetrain_boost
-		var gov_fade: float = clampf(1.0 - pow(clampf(forward_vel / max_speed, 0.0, 1.0), 4.0), 0.0, 1.0)
-		forward_vel += (wheel_force * gov_fade / total_mass_kg) * delta
+		var gov_fade: float = clampf(1.0 - pow(clampf(forward_vel / maxf(1.0, max_speed), 0.0, 1.0), 4.0), 0.0, 1.0)
+		forward_vel += (wheel_force * gov_fade / mass_safe) * delta
 
 	# Задний гидравлический дисковый тормоз + блокировка задней оси
 	_rear_locked = false
@@ -886,59 +920,73 @@ func _apply_physics(delta: float) -> void:
 			var applied_brake_n: float = minf(req_brake_n, max_rear_brake_n)
 			if _rear_locked:
 				applied_brake_n *= 0.84 # Скользящий слик тормозит хуже грани блокировки
-			forward_vel -= (applied_brake_n / total_mass_kg) * delta
+			forward_vel -= (applied_brake_n / mass_safe) * delta
 			if forward_vel < 0.0:
 				forward_vel = 0.0
 		elif throttle_input <= 0.05:
 			# Медленный откат / задний ход (чтобы не застрять носом в стене)
 			forward_vel = maxf(forward_vel - 2.6 * _brake_smooth * delta, -3.2)
 
-	# Сопротивление качению и аэродинамика (торможения двигателем почти нет — накат свободный!)
-	var roll_n: float = total_mass_kg * _gravity * rolling_resistance_coeff
+	# Сопротивление качению и аэродинамика (торможения двигателем почти нет — накат свободный)
+	var roll_n: float = mass_safe * _gravity * rolling_resistance_coeff
 	var engine_drag_n: float = 28.0 * _clutch_lock if eff_throttle <= 0.02 else 0.0
 	var aero_n: float = aero_drag_factor * forward_vel * absf(forward_vel)
 	if absf(forward_vel) > 0.05:
 		var sign_v: float = 1.0 if forward_vel > 0.0 else -1.0
-		var drag_decel: float = (roll_n + engine_drag_n + absf(aero_n)) / total_mass_kg
+		var drag_decel: float = (roll_n + engine_drag_n + absf(aero_n)) / mass_safe
 		forward_vel = move_toward(forward_vel, 0.0, drag_decel * delta)
 		if sign_v < 0.0 and forward_vel > 0.0:
 			forward_vel = 0.0
 	elif eff_throttle <= 0.02 and _brake_smooth <= 0.02:
 		forward_vel = 0.0
 
-	# Поворачиваемость (передние колёса грузятся при торможении и слегка разгружаются под полным газом)
+	# Поворачиваемость: геометрия колёсной базы на малом ходу + предел сцепления сликов на скорости
+	var v_abs: float = absf(forward_vel)
 	var front_bite_mult: float = clampf(lerpf(0.84, 1.24, (front_load_ratio - 0.34) / 0.24), 0.84, 1.24)
-	var speed_factor: float = clampf(absf(forward_vel) / 2.6, 0.0, 1.0)
+	var speed_factor: float = clampf(v_abs / 2.2, 0.0, 1.0)
 	var turn_dir: float = 1.0 if forward_vel >= -0.1 else -1.0
-	var steer_yaw_rate: float = -steer_input * steering_speed * speed_factor * front_bite_mult * turn_dir
+	var geo_max_yaw: float = v_abs / 2.95
+	var grip_max_yaw: float = (tire_mu * _gravity * 1.22 * front_bite_mult) / maxf(v_abs, 2.8)
+	var eff_max_yaw: float = minf(steering_speed, minf(geo_max_yaw, grip_max_yaw))
+	var steer_yaw_rate: float = -steer_input * eff_max_yaw * speed_factor * turn_dir
 
-	# Затухание углового импульса после ударов и лёгкий снос кормы при блокировке тормоза
+	# Затухание углового импульса после ударов и доворот кормы при блокировке тормоза
 	var impact_damp: float = 5.4 if _grip_loss_timer > 0.0 else 8.8
 	_angular_vel = move_toward(_angular_vel, 0.0, impact_damp * delta)
-	var lock_oversteer: float = -steer_input * 0.65 * clampf(absf(forward_vel) / 10.0, 0.0, 1.0) if _rear_locked else 0.0
+	var lock_oversteer: float = -steer_input * 0.55 * clampf(v_abs / 10.0, 0.0, 1.0) if _rear_locked else 0.0
 	rotate_y((steer_yaw_rate + _angular_vel + lock_oversteer) * delta)
 
-	# Боковое сцепление + потеря скорости на скольжении (ключевая особенность реального карта)
+	# Перепроецируем скорость на новый базис (инерция сохраняется -> реальный угол увода и снос)
+	var forward_dir: Vector3 = -global_transform.basis.z
+	var right_dir: Vector3 = global_transform.basis.x
+	var post_rot_vel: Vector3 = prev_fwd_dir * forward_vel + prev_right_dir * side_vel
+	var fwd_after_rot: float = post_rot_vel.dot(forward_dir)
+	var side_before_tire: float = post_rot_vel.dot(right_dir)
+
 	var impact_grip_mult: float = 0.58 if _grip_loss_timer > 0.0 else 1.0
 	var lock_grip_mult: float = 0.48 if _rear_locked else 1.0
-	var slip_ratio: float = clampf(absf(side_vel) * 0.40, 0.0, 1.0)
-	var grip_force: float = lerpf(lateral_grip * 1.28, lateral_grip * 0.66, slip_ratio) * impact_grip_mult * lock_grip_mult
-	side_vel = move_toward(side_vel, 0.0, grip_force * delta * maxf(1.0, absf(side_vel) * 0.38))
+	var max_lat_accel: float = tire_mu * _gravity * 1.22 * impact_grip_mult * lock_grip_mult
+	var applied_lat_accel: float = minf(absf(side_before_tire) * lateral_grip, max_lat_accel)
+	var side_vel_new: float = move_toward(side_before_tire, 0.0, applied_lat_accel * delta)
 
-	var scrub_loss: float = absf(side_vel) * clampf(absf(side_vel) * 0.32, 0.0, 2.6)
-	if absf(forward_vel) > 0.2:
-		forward_vel = move_toward(forward_vel, 0.0, scrub_loss * delta)
+	# Потеря продольной скорости на скольжении (скраб)
+	var fwd_new: float = fwd_after_rot
+	var scrub_loss: float = absf(side_vel_new) * clampf(absf(side_vel_new) * 0.24, 0.0, 2.2)
+	if absf(fwd_new) > 0.2:
+		fwd_new = move_toward(fwd_new, 0.0, scrub_loss * delta)
+	elif eff_throttle <= 0.02 and _brake_smooth <= 0.02 and absf(fwd_new) < 0.03 and absf(side_vel_new) < 0.03:
+		fwd_new = 0.0
+		side_vel_new = 0.0
 
-	# Перегрузка для камеры и переноса веса
+	# Перегрузки для камеры, переноса веса и наклона пилота (независимо от FPS)
 	if delta > 0.0001:
-		var inst_long_g: float = clampf((forward_vel - _prev_forward_vel) / delta / _gravity, -2.5, 2.5)
-		var inst_lat_g: float = clampf((side_vel - _prev_side_vel) / delta / _gravity, -2.5, 2.5)
-		longitudinal_g = lerpf(longitudinal_g, inst_long_g, 0.18)
-		lateral_g = lerpf(lateral_g, inst_lat_g, 0.18)
+		var inst_long_g: float = clampf((fwd_new - _prev_forward_vel) / delta / _gravity, -2.5, 2.5)
+		var inst_lat_g: float = clampf((side_vel_new - side_before_tire) / delta / _gravity, -2.5, 2.5)
+		var g_alpha: float = clampf(delta * 10.8, 0.0, 1.0)
+		longitudinal_g = lerpf(longitudinal_g, inst_long_g, g_alpha)
+		lateral_g = lerpf(lateral_g, inst_lat_g, g_alpha)
 
-	forward_dir = -global_transform.basis.z
-	right_dir = global_transform.basis.x
-	var pre_h_vel: Vector3 = forward_dir * forward_vel + right_dir * side_vel
+	var pre_h_vel: Vector3 = forward_dir * fwd_new + right_dir * side_vel_new
 	velocity.x = pre_h_vel.x
 	velocity.z = pre_h_vel.z
 
@@ -959,16 +1007,17 @@ func _apply_physics(delta: float) -> void:
 			if col == null:
 				continue
 			var raw_n: Vector3 = col.get_normal()
-			if absf(raw_n.y) >= 0.45:
+			if not raw_n.is_finite() or absf(raw_n.y) >= 0.45:
 				continue
 			var cid: int = col.get_collider_id()
 			if seen_ids.has(cid):
 				continue
 			seen_ids.append(cid)
 
-			var n: Vector3 = Vector3(raw_n.x, 0.0, raw_n.z).normalized()
-			if n.length_squared() < 0.01:
+			var n_flat := Vector3(raw_n.x, 0.0, raw_n.z)
+			if n_flat.length_squared() < 0.01:
 				continue
+			var n: Vector3 = n_flat.normalized()
 			var hit_pos: Vector3 = col.get_position()
 			var r_vec: Vector3 = hit_pos - global_position
 			var yaw_lever: float = r_vec.z * n.x - r_vec.x * n.z
@@ -981,21 +1030,24 @@ func _apply_physics(delta: float) -> void:
 
 			if is_opp:
 				var opp_body: Node = collider_obj as Node
-				var opp_mass: float = total_mass_kg
+				var opp_mass: float = mass_safe
 				var opp_mass_var: Variant = opp_body.get("total_mass_kg")
 				if opp_mass_var != null:
-					opp_mass = maxf(60.0, float(opp_mass_var))
+					var om: float = float(opp_mass_var)
+					if is_finite(om):
+						opp_mass = maxf(60.0, om)
 				var opp_vel_raw: Variant = opp_body.get("velocity")
 				var opp_vel := Vector3.ZERO
 				if opp_vel_raw is Vector3:
 					var ov: Vector3 = opp_vel_raw
-					opp_vel = Vector3(ov.x, 0.0, ov.z)
+					if ov.is_finite():
+						opp_vel = Vector3(ov.x, 0.0, ov.z)
 				var v_rel: Vector3 = cur_vel - opp_vel
 				var v_rel_n: float = v_rel.dot(n)
 				if v_rel_n < -0.25:
-					var inv_mass_sum: float = (1.0 / total_mass_kg) + (1.0 / opp_mass)
+					var inv_mass_sum: float = (1.0 / mass_safe) + (1.0 / opp_mass)
 					var j_imp: float = -(1.0 + kart_restitution) * v_rel_n / inv_mass_sum
-					var dv_player: Vector3 = n * (j_imp / total_mass_kg)
+					var dv_player: Vector3 = n * (j_imp / mass_safe)
 					var v_rel_t: Vector3 = v_rel - n * v_rel_n
 					cur_vel = cur_vel + dv_player - v_rel_t * 0.16
 
@@ -1010,7 +1062,7 @@ func _apply_physics(delta: float) -> void:
 					_angular_vel = clampf(_angular_vel + yaw_lever * dv_mag * opponent_yaw_kick, -4.8, 4.8)
 					_grip_loss_timer = maxf(_grip_loss_timer, clampf(dv_mag * 0.055, 0.08, 0.34))
 					_engine_rpm = maxf(engine_idle_rpm, _engine_rpm - dv_mag * 45.0)
-					var imp_norm: float = clampf(absf(v_rel_n) / (max_speed * 0.85), 0.15, 1.0)
+					var imp_norm: float = clampf(absf(v_rel_n) / maxf(1.0, max_speed * 0.85), 0.15, 1.0)
 					if imp_norm > best_impact:
 						best_impact = imp_norm
 						hit_world_pos = hit_pos
@@ -1030,7 +1082,7 @@ func _apply_physics(delta: float) -> void:
 					_grip_loss_timer = maxf(_grip_loss_timer, clampf(approach * 0.045, 0.08, 0.36))
 					_engine_rpm = maxf(engine_idle_rpm, _engine_rpm - approach * 65.0)
 
-					var imp_norm: float = clampf(approach / (max_speed * 0.80), 0.15, 1.0)
+					var imp_norm: float = clampf(approach / maxf(1.0, max_speed * 0.80), 0.15, 1.0)
 					if imp_norm > best_impact:
 						best_impact = imp_norm
 						hit_world_pos = hit_pos
@@ -1056,16 +1108,15 @@ func _apply_physics(delta: float) -> void:
 	forward_vel = velocity.dot(forward_dir)
 	side_vel = velocity.dot(right_dir)
 	_prev_forward_vel = forward_vel
-	_prev_side_vel = side_vel
 	current_forward_speed = forward_vel
 	current_side_speed = side_vel
-	current_rpm_ratio = clampf((_engine_rpm - engine_idle_rpm) / (engine_max_rpm - engine_idle_rpm), 0.10, 1.0)
+	current_rpm_ratio = clampf((_engine_rpm - engine_idle_rpm) / maxf(1.0, engine_max_rpm - engine_idle_rpm), 0.10, 1.0)
 
 
 func _update_visuals(delta: float) -> void:
 	if _steering_wheel != null:
 		_wheel_bump_phase += delta * 28.0
-		var road_kick: float = sin(_wheel_bump_phase) * clampf(absf(current_forward_speed) / max_speed, 0.0, 1.0) * 0.008
+		var road_kick: float = sin(_wheel_bump_phase) * clampf(absf(current_forward_speed) / maxf(1.0, max_speed), 0.0, 1.0) * 0.008
 		if _grip_loss_timer > 0.0:
 			road_kick += sin(_wheel_bump_phase * 2.1) * 0.032
 		var target_z: float = deg_to_rad(-steer_input * max_wheel_angle_deg) + road_kick
@@ -1125,11 +1176,15 @@ func _update_visuals(delta: float) -> void:
 			_rpm_led_mats[i].emission_enabled = false
 
 	if lap_timer != null:
-		if _dash_lap_label != null:
-			_dash_lap_label.text = str(lap_timer.call("format_time", lap_timer.get("current_lap_time")))
+		if _dash_lap_label != null and lap_timer.has_method("format_time"):
+			var cur_t_v: Variant = lap_timer.get("current_lap_time")
+			var cur_t: float = float(cur_t_v) if cur_t_v != null else 0.0
+			_dash_lap_label.text = str(lap_timer.call("format_time", cur_t))
 		if _dash_delta_label != null and _dash_delta_mat != null:
 			if bool(lap_timer.get("has_delta_val")):
 				var d: float = float(lap_timer.get("last_delta"))
+				if absf(d) < 0.005:
+					d = 0.0
 				_dash_delta_label.text = ("%.2f" % d) if d <= 0.0 else ("+%.2f" % d)
 				_dash_delta_mat.albedo_color = Color(0.08, 0.72, 0.24) if d <= 0.0 else Color(0.84, 0.16, 0.16)
 			else:
