@@ -63,22 +63,22 @@ def create_packed_image(name, width, height, rgba_array, is_color=True):
     return img
 
 
-def make_suit_grid_texture(name="TexSuitGrid", size=256):
+def make_suit_grid_texture(name="TexSuitGrid", size=512):
     buf = array.array("f", [0.0] * (size * size * 4))
     cell = 32
     for y in range(size):
         fy = y % cell
         for x in range(size):
             fx = x % cell
-            twill = 0.015 if ((x + y) % 4 < 2) else -0.012
+            twill = 0.016 if ((x + y) % 4 < 2) else -0.012
             noise = 0.008 * math.sin(x * 0.65) * math.cos(y * 0.45)
             r = 0.105 + twill + noise
             g = 0.112 + twill + noise
             b = 0.128 + twill + noise
             if fx == 0 or fy == 0:
-                r, g, b = 0.58, 0.61, 0.66
+                r, g, b = 0.56, 0.59, 0.64
             elif fx == 1 or fy == 1:
-                r, g, b = 0.28, 0.30, 0.34
+                r, g, b = 0.27, 0.29, 0.33
             idx = (y * size + x) * 4
             buf[idx] = max(0.0, min(1.0, r))
             buf[idx + 1] = max(0.0, min(1.0, g))
@@ -87,7 +87,7 @@ def make_suit_grid_texture(name="TexSuitGrid", size=256):
     return create_packed_image(name, size, size, buf, is_color=True)
 
 
-def make_carbon_texture(name="TexCarbon", size=128):
+def make_carbon_texture(name="TexCarbon", size=256):
     buf = array.array("f", [0.0] * (size * size * 4))
     for y in range(size):
         for x in range(size):
@@ -95,9 +95,9 @@ def make_carbon_texture(name="TexCarbon", size=128):
             py = (y // 4) % 4
             phase = (px + py) % 4
             if phase < 2:
-                v = 0.085 + 0.032 * math.sin((x % 4) * 0.8)
+                v = 0.092 + 0.036 * math.sin((x % 4) * 0.8)
             else:
-                v = 0.042 + 0.020 * math.sin((y % 4) * 0.8)
+                v = 0.044 + 0.022 * math.sin((y % 4) * 0.8)
             idx = (y * size + x) * 4
             buf[idx] = v
             buf[idx + 1] = v * 1.03
@@ -106,7 +106,7 @@ def make_carbon_texture(name="TexCarbon", size=128):
     return create_packed_image(name, size, size, buf, is_color=True)
 
 
-def make_slick_tire_texture(name="TexSlickTire", width=512, height=256):
+def make_slick_tire_texture(name="TexSlickTire", width=1024, height=512):
     buf = array.array("f", [0.0] * (width * height * 4))
     for y in range(height):
         v = y / float(height - 1)
@@ -114,12 +114,12 @@ def make_slick_tire_texture(name="TexSlickTire", width=512, height=256):
         for x in range(width):
             u = x / float(width)
             ang = u * 2.0 * math.pi
-            micro = 0.012 * math.sin(ang * 24.0 + v * 18.0) + 0.008 * math.cos(ang * 57.0)
-            streak = 0.018 * math.sin(v * 78.0 + 0.4 * math.sin(ang * 5.0))
+            micro = 0.012 * math.sin(ang * 32.0 + v * 22.0) + 0.008 * math.cos(ang * 64.0)
+            streak = 0.018 * math.sin(v * 96.0 + 0.4 * math.sin(ang * 6.0))
 
             if dist_center < 0.25:
                 wear = max(0.0, 1.0 - dist_center / 0.21)
-                base = 0.068 + 0.068 * wear + streak + micro
+                base = 0.072 + 0.068 * wear + streak + micro
                 r = base * 1.02
                 g = base * 0.99
                 b = base * 0.95
@@ -128,22 +128,22 @@ def make_slick_tire_texture(name="TexSlickTire", width=512, height=256):
                     for tick_u in (0.0, 0.25, 0.50, 0.75):
                         du = abs(((u - tick_u + 0.5) % 1.0) - 0.5)
                         if du < 0.014:
-                            r, g, b = 0.72, 0.68, 0.42
+                            r, g, b = 0.74, 0.70, 0.44
                             break
                 if abs(dist_center - 0.10) < 0.006 or abs(dist_center - 0.03) < 0.004:
                     r *= 0.72
                     g *= 0.72
                     b *= 0.72
             else:
-                r = 0.052 + micro * 0.6
-                g = 0.054 + micro * 0.6
-                b = 0.060 + micro * 0.6
+                r = 0.054 + micro * 0.6
+                g = 0.056 + micro * 0.6
+                b = 0.062 + micro * 0.6
                 sw = (dist_center - 0.25) / 0.25
                 if 0.30 < sw < 0.62:
                     for arc_c, col in ((0.18, (0.92, 0.93, 0.95)), (0.68, (0.95, 0.78, 0.12))):
                         du = abs(((u - arc_c + 0.5) % 1.0) - 0.5)
                         if du < 0.095:
-                            seg_block = int((u * 80.0)) % 3 != 0
+                            seg_block = int((u * 96.0)) % 3 != 0
                             if seg_block or 0.42 < sw < 0.50:
                                 r, g, b = col
                                 break
@@ -319,7 +319,7 @@ def export_selected_glb(filename, objects):
     print(f"[ASSETS] Exported {out_path} ({tris} base tris, {len(objects)} objs)")
 
 
-def add_tube_between(bm, p0, p1, r0, r1, segments=16, cap=True, uv_scale_u=1.0, uv_scale_v=1.0):
+def add_tube_between(bm, p0, p1, r0, r1, segments=24, cap=True, uv_scale_u=1.0, uv_scale_v=1.0):
     uv_layer = get_uv_layer(bm)
     d = p1 - p0
     length = d.length
@@ -361,7 +361,7 @@ def add_tube_between(bm, p0, p1, r0, r1, segments=16, cap=True, uv_scale_u=1.0, 
             loop[uv_layer].uv = (0.5 + 0.4 * math.cos(a), 0.5 + 0.4 * math.sin(a))
 
 
-def add_rounded_box(bm, center, size, bevel_width=0.008, bevel_segs=2, rot_matrix=None):
+def add_rounded_box(bm, center, size, bevel_width=0.008, bevel_segs=3, rot_matrix=None):
     mat = Matrix.Translation(center)
     if rot_matrix is not None:
         mat = mat @ rot_matrix
@@ -383,7 +383,7 @@ def add_rounded_box(bm, center, size, bevel_width=0.008, bevel_segs=2, rot_matri
         )
 
 
-def add_sphere(bm, center, radius, scale_xyz=(1.0, 1.0, 1.0), u_segs=16, v_segs=12):
+def add_sphere(bm, center, radius, scale_xyz=(1.0, 1.0, 1.0), u_segs=24, v_segs=16):
     mat = Matrix.Translation(center) @ Matrix.Diagonal((scale_xyz[0], scale_xyz[1], scale_xyz[2], 1.0))
     bmesh.ops.create_uvsphere(bm, u_segments=u_segs, v_segments=v_segs, radius=radius, matrix=mat)
 
@@ -447,7 +447,7 @@ def add_swept_band(bm, pts_xy, z_bot, z_top, thickness, closed=True):
 
     rings = []
     half_t = thickness * 0.5
-    cham = min(0.022, (z_top - z_bot) * 0.22)
+    cham = min(0.024, (z_top - z_bot) * 0.24)
     section = [
         (-half_t, z_bot + cham),
         (-half_t + 0.015, z_bot),
@@ -536,8 +536,8 @@ def build_steering_wheel():
         emission_strength=1.8,
     )
 
-    major_segs = 72
-    minor_segs = 22
+    major_segs = 108
+    minor_segs = 28
     rx = 0.165
     rz = 0.156
     tube_r = 0.0178
@@ -596,43 +596,43 @@ def build_steering_wheel():
                 target_bm.faces.new((v0[j], v1[j], v1[nj], v0[nj]))
 
     bm_hub = bmesh.new()
-    add_rounded_box(bm_hub, Vector((-0.092, 0.008, -0.022)), (0.128, 0.008, 0.032), 0.003, 2)
-    add_rounded_box(bm_hub, Vector((0.092, 0.008, -0.022)), (0.128, 0.008, 0.032), 0.003, 2)
-    add_tube_between(bm_hub, Vector((-0.032, 0.008, -0.030)), Vector((-0.044, 0.008, -0.116)), 0.013, 0.012, 12)
-    add_tube_between(bm_hub, Vector((0.032, 0.008, -0.030)), Vector((0.044, 0.008, -0.116)), 0.013, 0.012, 12)
-    add_rounded_box(bm_hub, Vector((0.0, 0.008, -0.068)), (0.068, 0.008, 0.022), 0.002, 1)
-    add_tube_between(bm_hub, Vector((0.0, -0.002, -0.022)), Vector((0.0, 0.056, -0.022)), 0.040, 0.030, 28)
+    add_rounded_box(bm_hub, Vector((-0.092, 0.008, -0.022)), (0.128, 0.008, 0.032), 0.003, 3)
+    add_rounded_box(bm_hub, Vector((0.092, 0.008, -0.022)), (0.128, 0.008, 0.032), 0.003, 3)
+    add_tube_between(bm_hub, Vector((-0.032, 0.008, -0.030)), Vector((-0.044, 0.008, -0.116)), 0.013, 0.012, 16)
+    add_tube_between(bm_hub, Vector((0.032, 0.008, -0.030)), Vector((0.044, 0.008, -0.116)), 0.013, 0.012, 16)
+    add_rounded_box(bm_hub, Vector((0.0, 0.008, -0.068)), (0.068, 0.008, 0.022), 0.002, 2)
+    add_tube_between(bm_hub, Vector((0.0, -0.002, -0.022)), Vector((0.0, 0.056, -0.022)), 0.040, 0.030, 36)
 
     bm_alu = bmesh.new()
-    add_tube_between(bm_alu, Vector((0.0, -0.006, -0.022)), Vector((0.0, 0.003, -0.022)), 0.014, 0.014, 16)
-    add_rounded_box(bm_alu, Vector((0.0, -0.008, 0.010)), (0.044, 0.006, 0.046), 0.002, 1)
+    add_tube_between(bm_alu, Vector((0.0, -0.006, -0.022)), Vector((0.0, 0.003, -0.022)), 0.014, 0.014, 20)
+    add_rounded_box(bm_alu, Vector((0.0, -0.008, 0.010)), (0.044, 0.006, 0.046), 0.002, 2)
     for lx in (-0.018, 0.0, 0.018):
-        add_tube_between(bm_alu, Vector((lx, 0.002, -0.068)), Vector((lx, 0.014, -0.068)), 0.0055, 0.0055, 10)
+        add_tube_between(bm_alu, Vector((lx, 0.002, -0.068)), Vector((lx, 0.014, -0.068)), 0.0055, 0.0055, 14)
     for bx in (-0.058, 0.058):
         for bz in (0.002, 0.064):
-            add_tube_between(bm_alu, Vector((bx, -0.0355, bz)), Vector((bx, -0.0315, bz)), 0.003, 0.003, 8)
+            add_tube_between(bm_alu, Vector((bx, -0.0355, bz)), Vector((bx, -0.0315, bz)), 0.003, 0.003, 12)
 
     bm_red = bmesh.new()
     bm_blue = bmesh.new()
     for k in range(6):
         a = k * math.pi / 3.0
         bx, bz = 0.028 * math.cos(a), -0.022 + 0.028 * math.sin(a)
-        add_tube_between(bm_red, Vector((bx, -0.005, bz)), Vector((bx, 0.004, bz)), 0.0052, 0.0048, 12)
-    add_tube_between(bm_red, Vector((-0.072, -0.002, -0.022)), Vector((-0.072, 0.010, -0.022)), 0.0068, 0.0068, 14)
-    add_tube_between(bm_blue, Vector((0.072, -0.002, -0.022)), Vector((0.072, 0.010, -0.022)), 0.0068, 0.0068, 14)
-    add_tube_between(bm_red, Vector((-0.056, -0.0385, 0.008)), Vector((-0.056, -0.030, 0.008)), 0.0052, 0.0052, 12)
-    add_tube_between(bm_blue, Vector((0.056, -0.0385, 0.008)), Vector((0.056, -0.030, 0.008)), 0.0052, 0.0052, 12)
+        add_tube_between(bm_red, Vector((bx, -0.005, bz)), Vector((bx, 0.004, bz)), 0.0052, 0.0048, 16)
+    add_tube_between(bm_red, Vector((-0.072, -0.002, -0.022)), Vector((-0.072, 0.010, -0.022)), 0.0068, 0.0068, 18)
+    add_tube_between(bm_blue, Vector((0.072, -0.002, -0.022)), Vector((0.072, 0.010, -0.022)), 0.0068, 0.0068, 18)
+    add_tube_between(bm_red, Vector((-0.056, -0.0385, 0.008)), Vector((-0.056, -0.030, 0.008)), 0.0052, 0.0052, 16)
+    add_tube_between(bm_blue, Vector((0.056, -0.0385, 0.008)), Vector((0.056, -0.030, 0.008)), 0.0052, 0.0052, 16)
 
     bm_dash = bmesh.new()
-    add_rounded_box(bm_dash, Vector((0.0, -0.019, 0.033)), (0.142, 0.024, 0.088), 0.006, 2)
-    add_rounded_box(bm_dash, Vector((0.0, -0.036, 0.074)), (0.138, 0.014, 0.010), 0.003, 1)
-    add_rounded_box(bm_dash, Vector((0.0, -0.0325, -0.004)), (0.138, 0.006, 0.011), 0.002, 1)
-    add_rounded_box(bm_dash, Vector((-0.064, -0.0325, 0.033)), (0.013, 0.006, 0.080), 0.002, 1)
-    add_rounded_box(bm_dash, Vector((0.064, -0.0325, 0.033)), (0.013, 0.006, 0.080), 0.002, 1)
+    add_rounded_box(bm_dash, Vector((0.0, -0.019, 0.033)), (0.142, 0.024, 0.088), 0.006, 3)
+    add_rounded_box(bm_dash, Vector((0.0, -0.036, 0.074)), (0.138, 0.014, 0.010), 0.003, 2)
+    add_rounded_box(bm_dash, Vector((0.0, -0.0325, -0.004)), (0.138, 0.006, 0.011), 0.002, 2)
+    add_rounded_box(bm_dash, Vector((-0.064, -0.0325, 0.033)), (0.013, 0.006, 0.080), 0.002, 2)
+    add_rounded_box(bm_dash, Vector((0.064, -0.0325, 0.033)), (0.013, 0.006, 0.080), 0.002, 2)
 
     bm_rub = bmesh.new()
     for sx in (-0.068, 0.068):
-        add_rounded_box(bm_rub, Vector((sx, -0.019, 0.033)), (0.009, 0.026, 0.068), 0.003, 1)
+        add_rounded_box(bm_rub, Vector((sx, -0.019, 0.033)), (0.009, 0.026, 0.068), 0.003, 2)
     cable_pts = [
         Vector((0.032, -0.006, 0.002)),
         Vector((0.042, 0.022, -0.018)),
@@ -640,7 +640,7 @@ def build_steering_wheel():
         Vector((0.012, 0.052, -0.038)),
     ]
     for i in range(len(cable_pts) - 1):
-        add_tube_between(bm_rub, cable_pts[i], cable_pts[i + 1], 0.0032, 0.0032, 8)
+        add_tube_between(bm_rub, cable_pts[i], cable_pts[i + 1], 0.0032, 0.0032, 12)
 
     bm_scr = bmesh.new()
     v0 = bm_scr.verts.new(Vector((-0.056, -0.0335, 0.002)))
@@ -674,15 +674,15 @@ def build_steering_column():
     bm_dk = bmesh.new()
     bm_br = bmesh.new()
 
-    add_tube_between(bm_st, Vector((0.0, 0.010, 0.0)), Vector((0.0, 0.482, 0.0)), 0.0115, 0.0115, 20)
-    add_tube_between(bm_dk, Vector((0.0, 0.028, 0.0)), Vector((0.0, 0.095, 0.0)), 0.017, 0.016, 18)
-    add_tube_between(bm_dk, Vector((0.0, 0.215, 0.0)), Vector((0.0, 0.265, 0.0)), 0.0185, 0.0185, 18)
-    add_tube_between(bm_st, Vector((0.0, 0.455, 0.0)), Vector((0.0, 0.492, 0.0)), 0.016, 0.014, 18)
-    add_rounded_box(bm_st, Vector((0.0, 0.455, -0.024)), (0.074, 0.014, 0.048), 0.003, 2)
-    add_tube_between(bm_br, Vector((-0.030, 0.455, -0.052)), Vector((-0.030, 0.455, -0.032)), 0.0072, 0.0072, 12)
-    add_tube_between(bm_br, Vector((0.030, 0.455, -0.052)), Vector((0.030, 0.455, -0.032)), 0.0072, 0.0072, 12)
-    add_tube_between(bm_dk, Vector((-0.030, 0.455, -0.058)), Vector((-0.030, 0.455, -0.026)), 0.0044, 0.0044, 6)
-    add_tube_between(bm_dk, Vector((0.030, 0.455, -0.058)), Vector((0.030, 0.455, -0.026)), 0.0044, 0.0044, 6)
+    add_tube_between(bm_st, Vector((0.0, 0.010, 0.0)), Vector((0.0, 0.482, 0.0)), 0.0115, 0.0115, 28)
+    add_tube_between(bm_dk, Vector((0.0, 0.028, 0.0)), Vector((0.0, 0.095, 0.0)), 0.017, 0.016, 24)
+    add_tube_between(bm_dk, Vector((0.0, 0.215, 0.0)), Vector((0.0, 0.265, 0.0)), 0.0185, 0.0185, 24)
+    add_tube_between(bm_st, Vector((0.0, 0.455, 0.0)), Vector((0.0, 0.492, 0.0)), 0.016, 0.014, 24)
+    add_rounded_box(bm_st, Vector((0.0, 0.455, -0.024)), (0.074, 0.014, 0.048), 0.003, 3)
+    add_tube_between(bm_br, Vector((-0.030, 0.455, -0.052)), Vector((-0.030, 0.455, -0.032)), 0.0072, 0.0072, 16)
+    add_tube_between(bm_br, Vector((0.030, 0.455, -0.052)), Vector((0.030, 0.455, -0.032)), 0.0072, 0.0072, 16)
+    add_tube_between(bm_dk, Vector((-0.030, 0.455, -0.058)), Vector((-0.030, 0.455, -0.026)), 0.0044, 0.0044, 12)
+    add_tube_between(bm_dk, Vector((0.030, 0.455, -0.058)), Vector((0.030, 0.455, -0.026)), 0.0044, 0.0044, 12)
 
     objs = [
         finalize_object("ColSteel", bm_st, mat_steel, smooth=True, edge_split_deg=40.0, auto_uv_scale=4.0),
@@ -704,13 +704,13 @@ def build_tie_rod():
     bm_dk = bmesh.new()
     bm_rd = bmesh.new()
 
-    add_tube_between(bm_alu, Vector((0.0, -half_l + 0.024, 0.0)), Vector((0.0, half_l - 0.024, 0.0)), 0.0068, 0.0068, 6)
-    add_tube_between(bm_rd, Vector((0.0, -0.045, 0.0)), Vector((0.0, 0.045, 0.0)), 0.0080, 0.0080, 12)
+    add_tube_between(bm_alu, Vector((0.0, -half_l + 0.024, 0.0)), Vector((0.0, half_l - 0.024, 0.0)), 0.0068, 0.0068, 12)
+    add_tube_between(bm_rd, Vector((0.0, -0.045, 0.0)), Vector((0.0, 0.045, 0.0)), 0.0080, 0.0080, 18)
     for s in (-1.0, 1.0):
-        add_tube_between(bm_dk, Vector((0.0, s * (half_l - 0.032), 0.0)), Vector((0.0, s * (half_l - 0.020), 0.0)), 0.0092, 0.0092, 6)
-        add_tube_between(bm_alu, Vector((0.0, s * (half_l - 0.020), 0.0)), Vector((0.0, s * (half_l - 0.006), 0.0)), 0.0052, 0.0052, 10)
-        add_tube_between(bm_alu, Vector((0.0, s * half_l, -0.006)), Vector((0.0, s * half_l, 0.006)), 0.011, 0.011, 14)
-        add_tube_between(bm_dk, Vector((0.0, s * half_l, -0.009)), Vector((0.0, s * half_l, 0.009)), 0.005, 0.005, 8)
+        add_tube_between(bm_dk, Vector((0.0, s * (half_l - 0.032), 0.0)), Vector((0.0, s * (half_l - 0.020), 0.0)), 0.0092, 0.0092, 12)
+        add_tube_between(bm_alu, Vector((0.0, s * (half_l - 0.020), 0.0)), Vector((0.0, s * (half_l - 0.006), 0.0)), 0.0052, 0.0052, 16)
+        add_tube_between(bm_alu, Vector((0.0, s * half_l, -0.006)), Vector((0.0, s * half_l, 0.006)), 0.011, 0.011, 20)
+        add_tube_between(bm_dk, Vector((0.0, s * half_l, -0.009)), Vector((0.0, s * half_l, 0.009)), 0.005, 0.005, 12)
 
     objs = [
         finalize_object("RodAlu", bm_alu, mat_alu, smooth=True, edge_split_deg=35.0, auto_uv_scale=6.0),
@@ -732,14 +732,14 @@ def build_steering_knuckle(side_sign, filename):
     bm_dk = bmesh.new()
     bm_br = bmesh.new()
 
-    add_tube_between(bm_st, Vector((inboard, 0.0, 0.0)), Vector((side_sign * 0.032, 0.0, 0.0)), 0.013, 0.012, 16)
-    add_tube_between(bm_st, Vector((inboard, 0.0, -0.044)), Vector((inboard, 0.0, 0.044)), 0.016, 0.016, 16)
-    add_tube_between(bm_dk, Vector((inboard, 0.0, -0.056)), Vector((inboard, 0.0, 0.056)), 0.0085, 0.0085, 6)
+    add_tube_between(bm_st, Vector((inboard, 0.0, 0.0)), Vector((side_sign * 0.032, 0.0, 0.0)), 0.013, 0.012, 22)
+    add_tube_between(bm_st, Vector((inboard, 0.0, -0.044)), Vector((inboard, 0.0, 0.044)), 0.016, 0.016, 22)
+    add_tube_between(bm_dk, Vector((inboard, 0.0, -0.056)), Vector((inboard, 0.0, 0.056)), 0.0085, 0.0085, 12)
     p_kp = Vector((inboard, 0.0, 0.014))
     p_bj = Vector((-side_sign * 0.070, -0.085, 0.017))
-    add_tube_between(bm_st, p_kp, p_bj, 0.010, 0.0085, 10)
-    add_tube_between(bm_br, p_bj + Vector((0.0, 0.0, -0.012)), p_bj + Vector((0.0, 0.0, 0.012)), 0.007, 0.007, 12)
-    add_rounded_box(bm_dk, Vector((inboard + side_sign * 0.014, 0.0, -0.004)), (0.028, 0.028, 0.042), 0.004, 1)
+    add_tube_between(bm_st, p_kp, p_bj, 0.010, 0.0085, 16)
+    add_tube_between(bm_br, p_bj + Vector((0.0, 0.0, -0.012)), p_bj + Vector((0.0, 0.0, 0.012)), 0.007, 0.007, 16)
+    add_rounded_box(bm_dk, Vector((inboard + side_sign * 0.014, 0.0, -0.004)), (0.028, 0.028, 0.042), 0.004, 2)
 
     objs = [
         finalize_object("KnuckleSteel", bm_st, mat_steel, smooth=True, edge_split_deg=38.0, auto_uv_scale=5.0),
@@ -758,7 +758,7 @@ def build_kart_wheel_generic(filename, obj_name, radius, half_width, is_rear=Fal
     mat_lip = make_mat("RimLip", (0.82, 0.84, 0.88), metallic=0.95, roughness=0.18)
     mat_brass = make_mat("ValveBrass", (0.84, 0.68, 0.24), metallic=0.90, roughness=0.24)
 
-    segs = 48
+    segs = 72
     rim_r = radius * 0.54
     hw = half_width
     tire_profile = [
@@ -782,7 +782,7 @@ def build_kart_wheel_generic(filename, obj_name, radius, half_width, is_rear=Fal
 
     bm_rim = bmesh.new()
     hub_w = hw * 0.52
-    add_tube_between(bm_rim, Vector((-hub_w, 0.0, 0.0)), Vector((hub_w, 0.0, 0.0)), rim_r * 0.36, rim_r * 0.36, 24)
+    add_tube_between(bm_rim, Vector((-hub_w, 0.0, 0.0)), Vector((hub_w, 0.0, 0.0)), rim_r * 0.36, rim_r * 0.36, 32)
     for k in range(5):
         a = 2.0 * math.pi * k / 5.0
         for s_off in (-0.16, 0.16):
@@ -794,13 +794,13 @@ def build_kart_wheel_generic(filename, obj_name, radius, half_width, is_rear=Fal
                 bm_rim,
                 Vector((-hw * 0.24, ay * rim_r * 0.30, az * rim_r * 0.30)),
                 Vector((-hw * 0.58 if is_rear else -hw * 0.42, by * rim_r * 0.94, bz * rim_r * 0.94)),
-                0.0085, 0.0072, 10,
+                0.0085, 0.0072, 14,
             )
             add_tube_between(
                 bm_rim,
                 Vector((hw * 0.24, ay * rim_r * 0.30, az * rim_r * 0.30)),
                 Vector((hw * 0.58 if is_rear else hw * 0.42, by * rim_r * 0.94, bz * rim_r * 0.94)),
-                0.0085, 0.0072, 10,
+                0.0085, 0.0072, 14,
             )
 
     for sx in (-1.0, 1.0):
@@ -808,7 +808,7 @@ def build_kart_wheel_generic(filename, obj_name, radius, half_width, is_rear=Fal
             bm_lip,
             Vector((sx * hub_w * 0.85, 0.0, 0.0)),
             Vector((sx * (hub_w + 0.018), 0.0, 0.0)),
-            0.0155, 0.0145, 6,
+            0.0155, 0.0145, 12,
         )
         for k in range(5):
             a = 2.0 * math.pi * k / 5.0 + 0.314
@@ -818,9 +818,9 @@ def build_kart_wheel_generic(filename, obj_name, radius, half_width, is_rear=Fal
                 bm_lip,
                 Vector((sx * hub_w * 0.72, ly, lz)),
                 Vector((sx * (hub_w + 0.008), ly, lz)),
-                0.006, 0.006, 6,
+                0.006, 0.006, 10,
             )
-        add_rounded_box(bm_lip, Vector((sx * hw * 0.74, rim_r * 0.93, 0.0)), (0.012, 0.010, 0.036), 0.002, 1)
+        add_rounded_box(bm_lip, Vector((sx * hw * 0.74, rim_r * 0.93, 0.0)), (0.012, 0.010, 0.036), 0.002, 2)
 
     bm_val = bmesh.new()
     for sx in (-1.0, 1.0):
@@ -828,7 +828,7 @@ def build_kart_wheel_generic(filename, obj_name, radius, half_width, is_rear=Fal
             bm_val,
             Vector((sx * hw * 0.65, 0.0, rim_r * 0.92)),
             Vector((sx * hw * 0.62, 0.0, rim_r * 0.68)),
-            0.0042, 0.0036, 10,
+            0.0042, 0.0036, 12,
         )
 
     objs = [
@@ -865,70 +865,70 @@ def build_kart_chassis():
     bm_eng = bmesh.new()
 
     bumper_poly = [
-        (0.0, 1.00), (0.32, 0.985), (0.55, 0.915), (0.645, 0.785),
+        (0.0, 1.00), (0.20, 0.995), (0.38, 0.970), (0.55, 0.915), (0.645, 0.785),
         (0.645, 0.560), (0.605, 0.440), (0.625, 0.250), (0.645, -0.180),
         (0.660, -0.460), (0.625, -0.685), (0.460, -0.765), (0.0, -0.785),
         (-0.460, -0.765), (-0.625, -0.685), (-0.660, -0.460), (-0.645, -0.180),
         (-0.625, 0.250), (-0.605, 0.440), (-0.645, 0.560), (-0.645, 0.785),
-        (-0.55, 0.915), (-0.32, 0.985),
+        (-0.55, 0.915), (-0.38, 0.970), (-0.20, 0.995),
     ]
     add_swept_band(bm_bmp, bumper_poly, 0.055, 0.225, 0.088, closed=True)
     for sx in (-0.38, -0.18, 0.18, 0.38):
-        add_rounded_box(bm_bmp, Vector((sx, 0.92, 0.145)), (0.048, 0.12, 0.09), 0.008, 1)
-    add_rounded_box(bm_bmp, Vector((0.0, 0.935, 0.15)), (0.76, 0.08, 0.12), 0.014, 2)
+        add_rounded_box(bm_bmp, Vector((sx, 0.92, 0.145)), (0.048, 0.12, 0.09), 0.008, 2)
+    add_rounded_box(bm_bmp, Vector((0.0, 0.935, 0.15)), (0.76, 0.08, 0.12), 0.014, 3)
 
-    add_rounded_box(bm_flr, Vector((0.0, 0.26, 0.068)), (0.74, 1.32, 0.028), 0.008, 2)
-    add_rounded_box(bm_flr, Vector((0.0, 0.85, 0.125)), (0.52, 0.028, 0.12), 0.006, 1)
+    add_rounded_box(bm_flr, Vector((0.0, 0.26, 0.068)), (0.74, 1.32, 0.028), 0.008, 3)
+    add_rounded_box(bm_flr, Vector((0.0, 0.85, 0.125)), (0.52, 0.028, 0.12), 0.006, 2)
     for rx in (-0.24, -0.12, 0.0, 0.12, 0.24):
-        add_rounded_box(bm_bmp, Vector((rx, 0.56, 0.086)), (0.022, 0.56, 0.008), 0.002, 1)
+        add_rounded_box(bm_bmp, Vector((rx, 0.56, 0.086)), (0.022, 0.56, 0.008), 0.002, 2)
 
     for sx in (-1.0, 1.0):
-        add_tube_between(bm_frm, Vector((sx * 0.31, -0.42, 0.11)), Vector((sx * 0.26, 0.82, 0.11)), 0.018, 0.018, 12)
-        add_tube_between(bm_frm, Vector((sx * 0.31, -0.42, 0.11)), Vector((sx * 0.54, -0.42, 0.11)), 0.016, 0.016, 12)
-        add_tube_between(bm_frm, Vector((sx * 0.26, 0.70, 0.11)), Vector((sx * 0.42, 0.70, 0.135)), 0.018, 0.018, 12)
-        add_rounded_box(bm_stl, Vector((sx * 0.422, 0.70, 0.184)), (0.042, 0.036, 0.010), 0.002, 1)
-        add_rounded_box(bm_stl, Vector((sx * 0.422, 0.70, 0.086)), (0.042, 0.036, 0.010), 0.002, 1)
+        add_tube_between(bm_frm, Vector((sx * 0.31, -0.42, 0.11)), Vector((sx * 0.26, 0.82, 0.11)), 0.018, 0.018, 16)
+        add_tube_between(bm_frm, Vector((sx * 0.31, -0.42, 0.11)), Vector((sx * 0.54, -0.42, 0.11)), 0.016, 0.016, 16)
+        add_tube_between(bm_frm, Vector((sx * 0.26, 0.70, 0.11)), Vector((sx * 0.42, 0.70, 0.135)), 0.018, 0.018, 16)
+        add_rounded_box(bm_stl, Vector((sx * 0.422, 0.70, 0.184)), (0.042, 0.036, 0.010), 0.002, 2)
+        add_rounded_box(bm_stl, Vector((sx * 0.422, 0.70, 0.086)), (0.042, 0.036, 0.010), 0.002, 2)
 
-    add_tube_between(bm_frm, Vector((-0.26, 0.65, 0.12)), Vector((0.0, 0.65, 0.162)), 0.014, 0.014, 12)
-    add_tube_between(bm_frm, Vector((0.26, 0.65, 0.12)), Vector((0.0, 0.65, 0.162)), 0.014, 0.014, 12)
-    add_tube_between(bm_stl, Vector((0.0, 0.635, 0.155)), Vector((0.0, 0.665, 0.185)), 0.025, 0.025, 16)
-    add_tube_between(bm_frm, Vector((-0.18, 0.46, 0.10)), Vector((-0.03, 0.45, 0.36)), 0.010, 0.010, 10)
-    add_tube_between(bm_frm, Vector((0.18, 0.46, 0.10)), Vector((0.03, 0.45, 0.36)), 0.010, 0.010, 10)
-    add_tube_between(bm_stl, Vector((-0.04, 0.45, 0.36)), Vector((0.04, 0.45, 0.36)), 0.012, 0.012, 12)
+    add_tube_between(bm_frm, Vector((-0.26, 0.65, 0.12)), Vector((0.0, 0.65, 0.162)), 0.014, 0.014, 16)
+    add_tube_between(bm_frm, Vector((0.26, 0.65, 0.12)), Vector((0.0, 0.65, 0.162)), 0.014, 0.014, 16)
+    add_tube_between(bm_stl, Vector((0.0, 0.635, 0.155)), Vector((0.0, 0.665, 0.185)), 0.025, 0.025, 20)
+    add_tube_between(bm_frm, Vector((-0.18, 0.46, 0.10)), Vector((-0.03, 0.45, 0.36)), 0.010, 0.010, 14)
+    add_tube_between(bm_frm, Vector((0.18, 0.46, 0.10)), Vector((0.03, 0.45, 0.36)), 0.010, 0.010, 14)
+    add_tube_between(bm_stl, Vector((-0.04, 0.45, 0.36)), Vector((0.04, 0.45, 0.36)), 0.012, 0.012, 16)
 
     nose_rot = Matrix.Rotation(math.radians(-18.0), 4, "X")
-    add_rounded_box(bm_red, Vector((0.0, 0.90, 0.255)), (0.52, 0.22, 0.078), 0.024, 3, nose_rot)
-    add_rounded_box(bm_red, Vector((0.0, 0.80, 0.295)), (0.34, 0.16, 0.068), 0.022, 2, nose_rot)
-    add_rounded_box(bm_wht, Vector((0.0, 0.87, 0.298)), (0.28, 0.14, 0.012), 0.004, 1, nose_rot)
+    add_rounded_box(bm_red, Vector((0.0, 0.90, 0.255)), (0.52, 0.22, 0.078), 0.024, 4, nose_rot)
+    add_rounded_box(bm_red, Vector((0.0, 0.80, 0.295)), (0.34, 0.16, 0.068), 0.022, 3, nose_rot)
+    add_rounded_box(bm_wht, Vector((0.0, 0.87, 0.298)), (0.28, 0.14, 0.012), 0.004, 2, nose_rot)
     for sx in (-1.0, 1.0):
         rot_f = Matrix.Rotation(math.radians(-sx * 24.0), 4, "Z") @ Matrix.Rotation(math.radians(-14.0), 4, "X")
-        add_rounded_box(bm_red, Vector((sx * 0.38, 0.895, 0.242)), (0.32, 0.14, 0.056), 0.018, 2, rot_f)
-        add_rounded_box(bm_red, Vector((sx * 0.495, 0.02, 0.225)), (0.22, 0.86, 0.145), 0.036, 3)
-        add_rounded_box(bm_wht, Vector((sx * 0.545, 0.10, 0.292)), (0.10, 0.36, 0.016), 0.005, 1)
-        add_rounded_box(bm_red, Vector((sx * 0.50, -0.44, 0.295)), (0.24, 0.42, 0.088), 0.026, 2)
+        add_rounded_box(bm_red, Vector((sx * 0.38, 0.895, 0.242)), (0.32, 0.14, 0.056), 0.018, 3, rot_f)
+        add_rounded_box(bm_red, Vector((sx * 0.495, 0.02, 0.225)), (0.22, 0.86, 0.145), 0.036, 4)
+        add_rounded_box(bm_wht, Vector((sx * 0.545, 0.10, 0.292)), (0.10, 0.36, 0.016), 0.005, 2)
+        add_rounded_box(bm_red, Vector((sx * 0.50, -0.44, 0.295)), (0.24, 0.42, 0.088), 0.026, 3)
 
-    add_rounded_box(bm_bmp, Vector((0.325, 0.05, 0.185)), (0.17, 0.58, 0.15), 0.026, 2)
+    add_rounded_box(bm_bmp, Vector((0.325, 0.05, 0.185)), (0.17, 0.58, 0.15), 0.026, 3)
     for k in range(6):
         ry = -0.14 + k * 0.055
-        add_rounded_box(bm_flr, Vector((0.325, ry, 0.260)), (0.115, 0.022, 0.014), 0.003, 1)
-    add_tube_between(bm_stl, Vector((0.325, 0.24, 0.256)), Vector((0.325, 0.24, 0.278)), 0.034, 0.032, 18)
-    add_tube_between(bm_grn, Vector((0.325, 0.24, 0.274)), Vector((0.325, 0.24, 0.288)), 0.026, 0.025, 16)
-    add_tube_between(bm_red, Vector((0.38, 0.30, 0.238)), Vector((0.38, 0.30, 0.250)), 0.026, 0.026, 16)
+        add_rounded_box(bm_flr, Vector((0.325, ry, 0.260)), (0.115, 0.022, 0.014), 0.003, 2)
+    add_tube_between(bm_stl, Vector((0.325, 0.24, 0.256)), Vector((0.325, 0.24, 0.278)), 0.034, 0.032, 24)
+    add_tube_between(bm_grn, Vector((0.325, 0.24, 0.274)), Vector((0.325, 0.24, 0.288)), 0.026, 0.025, 22)
+    add_tube_between(bm_red, Vector((0.38, 0.30, 0.238)), Vector((0.38, 0.30, 0.250)), 0.026, 0.026, 20)
 
-    add_rounded_box(bm_seat, Vector((0.0, -0.02, 0.12)), (0.36, 0.36, 0.036), 0.012, 2)
-    add_rounded_box(bm_seat, Vector((0.0, -0.20, 0.31)), (0.38, 0.048, 0.36), 0.016, 2, Matrix.Rotation(math.radians(-18.0), 4, "X"))
+    add_rounded_box(bm_seat, Vector((0.0, -0.02, 0.12)), (0.36, 0.36, 0.036), 0.012, 3)
+    add_rounded_box(bm_seat, Vector((0.0, -0.20, 0.31)), (0.38, 0.048, 0.36), 0.016, 3, Matrix.Rotation(math.radians(-18.0), 4, "X"))
     for sx in (-1.0, 1.0):
-        add_rounded_box(bm_seat, Vector((sx * 0.195, -0.05, 0.22)), (0.042, 0.30, 0.18), 0.014, 2)
-        add_tube_between(bm_stl, Vector((sx * 0.20, -0.14, 0.14)), Vector((sx * 0.28, -0.22, 0.12)), 0.008, 0.008, 8)
+        add_rounded_box(bm_seat, Vector((sx * 0.195, -0.05, 0.22)), (0.042, 0.30, 0.18), 0.014, 3)
+        add_tube_between(bm_stl, Vector((sx * 0.20, -0.14, 0.14)), Vector((sx * 0.28, -0.22, 0.12)), 0.008, 0.008, 12)
 
-    add_tube_between(bm_stl, Vector((-0.53, -0.36, 0.145)), Vector((0.53, -0.36, 0.145)), 0.020, 0.020, 18)
-    add_tube_between(bm_stl, Vector((-0.14, -0.36, 0.145)), Vector((-0.125, -0.36, 0.145)), 0.092, 0.092, 24)
-    add_rounded_box(bm_red, Vector((-0.132, -0.27, 0.17)), (0.046, 0.072, 0.064), 0.008, 1)
-    add_tube_between(bm_frm, Vector((0.18, -0.36, 0.145)), Vector((0.195, -0.36, 0.145)), 0.088, 0.088, 20)
-    add_rounded_box(bm_eng, Vector((0.28, -0.28, 0.26)), (0.28, 0.28, 0.24), 0.024, 2)
-    add_rounded_box(bm_bmp, Vector((0.28, -0.30, 0.34)), (0.24, 0.22, 0.14), 0.020, 2)
-    add_tube_between(bm_frm, Vector((0.10, -0.58, 0.25)), Vector((0.36, -0.58, 0.25)), 0.056, 0.056, 18)
-    add_rounded_box(bm_wht, Vector((0.0, -0.68, 0.32)), (0.28, 0.022, 0.18), 0.006, 1)
+    add_tube_between(bm_stl, Vector((-0.53, -0.36, 0.145)), Vector((0.53, -0.36, 0.145)), 0.020, 0.020, 24)
+    add_tube_between(bm_stl, Vector((-0.14, -0.36, 0.145)), Vector((-0.125, -0.36, 0.145)), 0.092, 0.092, 32)
+    add_rounded_box(bm_red, Vector((-0.132, -0.27, 0.17)), (0.046, 0.072, 0.064), 0.008, 2)
+    add_tube_between(bm_frm, Vector((0.18, -0.36, 0.145)), Vector((0.195, -0.36, 0.145)), 0.088, 0.088, 28)
+    add_rounded_box(bm_eng, Vector((0.28, -0.28, 0.26)), (0.28, 0.28, 0.24), 0.024, 3)
+    add_rounded_box(bm_bmp, Vector((0.28, -0.30, 0.34)), (0.24, 0.22, 0.14), 0.020, 3)
+    add_tube_between(bm_frm, Vector((0.10, -0.58, 0.25)), Vector((0.36, -0.58, 0.25)), 0.056, 0.056, 24)
+    add_rounded_box(bm_wht, Vector((0.0, -0.68, 0.32)), (0.28, 0.022, 0.18), 0.006, 2)
 
     objs = [
         finalize_object("BumperBlack", bm_bmp, mat_bumper, smooth=True, edge_split_deg=44.0, auto_uv_scale=2.5),
@@ -957,15 +957,15 @@ def build_pedal(filename, is_gas=True):
 
     pw = 0.064 if is_gas else 0.082
     ph = 0.205 if is_gas else 0.175
-    add_tube_between(bm_dk, Vector((-pw * 0.52, 0.0, 0.0)), Vector((pw * 0.52, 0.0, 0.0)), 0.011, 0.011, 14)
-    add_rounded_box(bm_alu, Vector((0.0, 0.0, ph * 0.5)), (pw, 0.010, ph), 0.003, 2)
-    add_rounded_box(bm_alu, Vector((0.0, -0.012, 0.018)), (pw * 1.05, 0.022, 0.014), 0.002, 1)
-    add_rounded_box(bm_dk, Vector((0.0, 0.022, ph * 0.42)), (0.014, 0.036, 0.022), 0.002, 1)
-    add_tube_between(bm_alu, Vector((0.0, 0.036, ph * 0.42)), Vector((0.0, 0.082, ph * 0.36)), 0.0035, 0.0035, 8)
+    add_tube_between(bm_dk, Vector((-pw * 0.52, 0.0, 0.0)), Vector((pw * 0.52, 0.0, 0.0)), 0.011, 0.011, 18)
+    add_rounded_box(bm_alu, Vector((0.0, 0.0, ph * 0.5)), (pw, 0.010, ph), 0.003, 3)
+    add_rounded_box(bm_alu, Vector((0.0, -0.012, 0.018)), (pw * 1.05, 0.022, 0.014), 0.002, 2)
+    add_rounded_box(bm_dk, Vector((0.0, 0.022, ph * 0.42)), (0.014, 0.036, 0.022), 0.002, 2)
+    add_tube_between(bm_alu, Vector((0.0, 0.036, ph * 0.42)), Vector((0.0, 0.082, ph * 0.36)), 0.0035, 0.0035, 12)
     n_ribs = 4 if is_gas else 3
     for i in range(n_ribs):
         rz = 0.048 + i * ((ph - 0.072) / max(1, n_ribs - 1))
-        add_rounded_box(bm_rub, Vector((0.0, -0.0065, rz)), (pw * 0.78, 0.005, 0.018), 0.002, 1)
+        add_rounded_box(bm_rub, Vector((0.0, -0.0065, rz)), (pw * 0.78, 0.005, 0.018), 0.002, 2)
 
     objs = [
         finalize_object("PedalAlu", bm_alu, mat_alu, smooth=True, edge_split_deg=38.0, auto_uv_scale=6.0),
@@ -993,18 +993,19 @@ def build_racing_glove(side_sign, filename):
     bm_mtl = bmesh.new()
     bm_dil = bmesh.new()
 
-    add_rounded_box(bm_lth, Vector((s * 0.017, -0.036, 0.000)), (0.034, 0.066, 0.088), 0.012, 2)
-    add_rounded_box(bm_sde, Vector((s * 0.003, -0.022, 0.000)), (0.014, 0.036, 0.074), 0.006, 2)
-    add_rounded_box(bm_lth, Vector((s * 0.024, -0.008, 0.000)), (0.016, 0.020, 0.082), 0.006, 2)
+    add_rounded_box(bm_lth, Vector((s * 0.017, -0.036, 0.000)), (0.034, 0.066, 0.088), 0.012, 3)
+    add_rounded_box(bm_sde, Vector((s * 0.003, -0.022, 0.000)), (0.014, 0.036, 0.074), 0.006, 3)
+    add_rounded_box(bm_lth, Vector((s * 0.024, -0.008, 0.000)), (0.016, 0.020, 0.082), 0.006, 3)
 
-    add_tube_between(bm_lth, Vector((s * 0.018, -0.052, -0.004)), Vector((s * 0.022, -0.105, -0.008)), 0.034, 0.033, 20)
-    add_tube_between(bm_cuf, Vector((s * 0.022, -0.098, -0.008)), Vector((s * 0.022, -0.132, -0.008)), 0.0355, 0.037, 22)
-    add_tube_between(bm_str, Vector((s * 0.021, -0.090, -0.007)), Vector((s * 0.022, -0.100, -0.008)), 0.0352, 0.0352, 22)
+    # Компактный, анатомичный переход манжеты внутрь предплечья без раздутия
+    add_tube_between(bm_lth, Vector((s * 0.019, -0.052, -0.004)), Vector((s * 0.021, -0.100, -0.007)), 0.033, 0.032, 32)
+    add_tube_between(bm_cuf, Vector((s * 0.021, -0.095, -0.007)), Vector((s * 0.021, -0.122, -0.007)), 0.033, 0.0335, 32)
+    add_tube_between(bm_str, Vector((s * 0.020, -0.088, -0.006)), Vector((s * 0.021, -0.097, -0.007)), 0.0335, 0.0335, 32)
 
     if side_sign < 0.0:
-        add_tube_between(bm_mtl, Vector((-0.020, -0.078, -0.006)), Vector((-0.021, -0.092, -0.007)), 0.0368, 0.0368, 22)
-        add_tube_between(bm_mtl, Vector((-0.028, -0.085, 0.026)), Vector((-0.028, -0.085, 0.038)), 0.0185, 0.018, 20)
-        add_tube_between(bm_dil, Vector((-0.028, -0.085, 0.036)), Vector((-0.028, -0.085, 0.039)), 0.0150, 0.0150, 20)
+        add_tube_between(bm_mtl, Vector((-0.020, -0.078, -0.006)), Vector((-0.021, -0.092, -0.007)), 0.0348, 0.0348, 32)
+        add_tube_between(bm_mtl, Vector((-0.028, -0.085, 0.025)), Vector((-0.028, -0.085, 0.037)), 0.0180, 0.0175, 24)
+        add_tube_between(bm_dil, Vector((-0.028, -0.085, 0.035)), Vector((-0.028, -0.085, 0.038)), 0.0145, 0.0145, 24)
 
     finger_zs = [0.030, 0.010, -0.010, -0.029]
     finger_rads = [0.0098, 0.0102, 0.0095, 0.0083]
@@ -1013,15 +1014,15 @@ def build_racing_glove(side_sign, filename):
         p_front = Vector((s * 0.008, 0.026, fz))
         p_curl = Vector((-s * 0.020, 0.019, fz - 0.001))
         p_tip = Vector((-s * 0.026, 0.003, fz - 0.002))
-        add_tube_between(bm_lth, p_knuckle, p_front, fr, fr * 0.94, 14)
-        add_tube_between(bm_sde, p_front, p_curl, fr * 0.92, fr * 0.86, 14)
-        add_tube_between(bm_sde, p_curl, p_tip, fr * 0.85, fr * 0.74, 12)
+        add_tube_between(bm_lth, p_knuckle, p_front, fr, fr * 0.94, 18)
+        add_tube_between(bm_sde, p_front, p_curl, fr * 0.92, fr * 0.86, 18)
+        add_tube_between(bm_sde, p_curl, p_tip, fr * 0.85, fr * 0.74, 16)
 
     t0 = Vector((s * 0.002, -0.028, 0.034))
     t1 = Vector((-s * 0.019, -0.008, 0.038))
     t2 = Vector((-s * 0.028, 0.012, 0.022))
-    add_tube_between(bm_lth, t0, t1, 0.0122, 0.0112, 14)
-    add_tube_between(bm_sde, t1, t2, 0.0108, 0.0092, 12)
+    add_tube_between(bm_lth, t0, t1, 0.0122, 0.0112, 18)
+    add_tube_between(bm_sde, t1, t2, 0.0108, 0.0092, 16)
 
     objs = [
         finalize_object("GloveBlack", bm_lth, mat_leather, smooth=True, edge_split_deg=55.0, auto_uv_scale=6.0),
@@ -1050,11 +1051,11 @@ def build_anatomical_limb(
     mat_suit = make_mat("SuitGrid", (0.14, 0.15, 0.17), metallic=0.0, roughness=0.78, image=tex_suit)
 
     bm_suit = bmesh.new()
-    segs = 22
+    segs = 36
     sections = []
     for y_pos, rx, rz in radii_profile:
         sec = []
-        fold = 1.0 + 0.032 * math.sin(y_pos * 36.0)
+        fold = 1.0 + 0.022 * math.sin(y_pos * 34.0)
         for j in range(segs):
             a = 2.0 * math.pi * j / segs
             ca, sa = math.cos(a), math.sin(a)
@@ -1067,14 +1068,14 @@ def build_anatomical_limb(
     if add_knee_pad:
         mat_pad = make_mat("KneeArmor", (0.06, 0.065, 0.078), metallic=0.04, roughness=0.72)
         bm_pad = bmesh.new()
-        add_sphere(bm_pad, Vector((0.0, 0.008, 0.036)), 0.056, (1.02, 1.32, 0.68), 18, 12)
+        add_sphere(bm_pad, Vector((0.0, 0.008, 0.036)), 0.056, (1.02, 1.32, 0.68), 24, 16)
         objs.append(finalize_object(obj_name + "_Pad", bm_pad, mat_pad, smooth=True, edge_split_deg=55.0, auto_uv_scale=4.0))
 
     if add_cuff:
         mat_cuff = make_mat("SuitCuffTeal", (0.06, 0.56, 0.42), metallic=0.0, roughness=0.78)
         bm_c = bmesh.new()
         r_end = radii_profile[-1][1]
-        add_tube_between(bm_c, Vector((0.0, length - 0.034, 0.0)), Vector((0.0, length + 0.008, 0.0)), r_end * 1.05, r_end * 0.98, 20)
+        add_tube_between(bm_c, Vector((0.0, length - 0.026, 0.0)), Vector((0.0, length + 0.006, 0.0)), r_end * 1.02, r_end * 0.96, 32)
         objs.append(finalize_object(obj_name + "_Cuff", bm_c, mat_cuff, smooth=True, edge_split_deg=55.0, auto_uv_scale=6.0))
 
     joined = join_objects(objs, obj_name)
@@ -1090,7 +1091,7 @@ def build_driver_limbs_and_torso():
 
     fa_prof = [
         (-0.015, 0.046, 0.047), (0.04, 0.050, 0.051), (0.12, 0.046, 0.047),
-        (0.20, 0.041, 0.042), (0.265, 0.037, 0.038),
+        (0.20, 0.041, 0.042), (0.265, 0.036, 0.037),
     ]
     build_anatomical_limb("driver_forearm.glb", "DriverForearm", 0.26, fa_prof, "TexSuitFA", add_knee_pad=False, add_cuff=True)
 
@@ -1112,11 +1113,11 @@ def build_driver_limbs_and_torso():
     mat_belt = make_mat("SuitBelt", (0.06, 0.56, 0.42), metallic=0.0, roughness=0.72)
     bm_t = bmesh.new()
     bm_b = bmesh.new()
-    add_rounded_box(bm_t, Vector((0.0, -0.02, 0.21)), (0.31, 0.24, 0.15), 0.045, 3)
-    add_rounded_box(bm_t, Vector((0.0, -0.10, 0.36)), (0.32, 0.18, 0.26), 0.045, 3, Matrix.Rotation(math.radians(-18.0), 4, "X"))
-    add_sphere(bm_t, Vector((-0.21, -0.13, 0.47)), 0.082, (1.1, 1.0, 0.85), 16, 12)
-    add_sphere(bm_t, Vector((0.21, -0.13, 0.47)), 0.082, (1.1, 1.0, 0.85), 16, 12)
-    add_rounded_box(bm_b, Vector((0.0, -0.04, 0.295)), (0.33, 0.21, 0.036), 0.010, 2)
+    add_rounded_box(bm_t, Vector((0.0, -0.02, 0.21)), (0.31, 0.24, 0.15), 0.045, 4)
+    add_rounded_box(bm_t, Vector((0.0, -0.10, 0.36)), (0.32, 0.18, 0.26), 0.045, 4, Matrix.Rotation(math.radians(-18.0), 4, "X"))
+    add_sphere(bm_t, Vector((-0.21, -0.13, 0.47)), 0.082, (1.1, 1.0, 0.85), 24, 16)
+    add_sphere(bm_t, Vector((0.21, -0.13, 0.47)), 0.082, (1.1, 1.0, 0.85), 24, 16)
+    add_rounded_box(bm_b, Vector((0.0, -0.04, 0.295)), (0.33, 0.21, 0.036), 0.010, 3)
     objs = [
         finalize_object("TorsoSuit", bm_t, mat_suit, smooth=True, edge_split_deg=60.0, auto_uv_scale=2.2),
         finalize_object("TorsoBelt", bm_b, mat_belt, smooth=True, edge_split_deg=55.0, auto_uv_scale=4.0),
@@ -1136,17 +1137,17 @@ def build_driver_foot(side_sign, filename):
     bm_dk = bmesh.new()
     s = side_sign
 
-    add_rounded_box(bm_sl, Vector((0.0, 0.068, -0.063)), (0.092, 0.232, 0.025), 0.010, 2)
-    add_rounded_box(bm_up, Vector((0.0, 0.062, -0.028)), (0.088, 0.214, 0.056), 0.020, 3)
-    add_sphere(bm_up, Vector((0.0, 0.146, -0.036)), 0.044, (0.98, 1.24, 0.66), 18, 12)
-    add_tube_between(bm_up, Vector((0.0, -0.004, -0.032)), Vector((0.0, -0.006, 0.028)), 0.044, 0.041, 18)
-    add_rounded_box(bm_dk, Vector((0.0, -0.036, -0.024)), (0.078, 0.028, 0.064), 0.010, 2)
-    add_rounded_box(bm_up, Vector((0.0, 0.036, 0.006)), (0.048, 0.056, 0.026), 0.008, 2, Matrix.Rotation(math.radians(-26.0), 4, "X"))
+    add_rounded_box(bm_sl, Vector((0.0, 0.068, -0.063)), (0.092, 0.232, 0.025), 0.010, 3)
+    add_rounded_box(bm_up, Vector((0.0, 0.062, -0.028)), (0.088, 0.214, 0.056), 0.020, 4)
+    add_sphere(bm_up, Vector((0.0, 0.146, -0.036)), 0.044, (0.98, 1.24, 0.66), 24, 16)
+    add_tube_between(bm_up, Vector((0.0, -0.004, -0.032)), Vector((0.0, -0.006, 0.028)), 0.044, 0.041, 24)
+    add_rounded_box(bm_dk, Vector((0.0, -0.036, -0.024)), (0.078, 0.028, 0.064), 0.010, 3)
+    add_rounded_box(bm_up, Vector((0.0, 0.036, 0.006)), (0.048, 0.056, 0.026), 0.008, 3, Matrix.Rotation(math.radians(-26.0), 4, "X"))
     for k in range(4):
         ly = 0.048 + k * 0.019
         lz = 0.006 - k * 0.007
-        add_tube_between(bm_dk, Vector((-0.022, ly, lz)), Vector((0.022, ly + 0.006, lz - 0.001)), 0.0032, 0.0032, 8)
-    add_rounded_box(bm_dk, Vector((s * 0.043, 0.055, -0.030)), (0.006, 0.095, 0.012), 0.002, 1)
+        add_tube_between(bm_dk, Vector((-0.022, ly, lz)), Vector((0.022, ly + 0.006, lz - 0.001)), 0.0032, 0.0032, 12)
+    add_rounded_box(bm_dk, Vector((s * 0.043, 0.055, -0.030)), (0.006, 0.095, 0.012), 0.002, 2)
 
     objs = [
         finalize_object("ShoeWhite", bm_up, mat_upper, smooth=True, edge_split_deg=55.0, auto_uv_scale=6.0),
@@ -1185,28 +1186,28 @@ def build_opponent_kart():
         (-0.64, 0.76), (-0.50, 0.92),
     ]
     add_swept_band(bm_bmp, bumper_poly, 0.055, 0.23, 0.088, closed=True)
-    add_rounded_box(bm_bmp, Vector((0.0, 0.10, 0.075)), (0.76, 1.48, 0.036), 0.008, 1)
-    add_rounded_box(bm_red, Vector((0.0, 0.86, 0.25)), (0.58, 0.26, 0.095), 0.025, 2)
-    add_rounded_box(bm_red, Vector((0.0, -0.50, 0.28)), (0.76, 0.42, 0.16), 0.028, 2)
+    add_rounded_box(bm_bmp, Vector((0.0, 0.10, 0.075)), (0.76, 1.48, 0.036), 0.008, 2)
+    add_rounded_box(bm_red, Vector((0.0, 0.86, 0.25)), (0.58, 0.26, 0.095), 0.025, 3)
+    add_rounded_box(bm_red, Vector((0.0, -0.50, 0.28)), (0.76, 0.42, 0.16), 0.028, 3)
     for sx in (-1.0, 1.0):
-        add_rounded_box(bm_red, Vector((sx * 0.48, 0.06, 0.22)), (0.24, 0.86, 0.15), 0.030, 2)
-        add_rounded_box(bm_bmp, Vector((sx * 0.19, -0.02, 0.24)), (0.045, 0.30, 0.20), 0.012, 1)
-    add_rounded_box(bm_wht, Vector((0.0, -0.72, 0.31)), (0.28, 0.024, 0.18), 0.006, 1)
+        add_rounded_box(bm_red, Vector((sx * 0.48, 0.06, 0.22)), (0.24, 0.86, 0.15), 0.030, 3)
+        add_rounded_box(bm_bmp, Vector((sx * 0.19, -0.02, 0.24)), (0.045, 0.30, 0.20), 0.012, 2)
+    add_rounded_box(bm_wht, Vector((0.0, -0.72, 0.31)), (0.28, 0.024, 0.18), 0.006, 2)
     for sx in (-1.0, 1.0):
         for wy, rad, hw in ((0.70, 0.135, 0.065), (-0.36, 0.145, 0.095)):
             cx = sx * (0.49 if wy > 0 else 0.52)
-            add_tube_between(bm_tir, Vector((cx - hw, wy, rad)), Vector((cx + hw, wy, rad)), rad, rad, 24)
-            add_tube_between(bm_rim, Vector((cx - hw * 1.02, wy, rad)), Vector((cx + hw * 1.02, wy, rad)), rad * 0.52, rad * 0.52, 16)
-    add_tube_between(bm_bmp, Vector((0.0, 0.65, 0.17)), Vector((0.0, 0.31, 0.48)), 0.012, 0.012, 8)
-    add_tube_between(bm_bmp, Vector((0.0, 0.295, 0.49)), Vector((0.0, 0.325, 0.47)), 0.145, 0.145, 16)
-    add_rounded_box(bm_sut, Vector((0.0, -0.08, 0.39)), (0.34, 0.22, 0.42), 0.055, 2, Matrix.Rotation(math.radians(-16.0), 4, "X"))
-    add_sphere(bm_sut, Vector((0.0, -0.11, 0.58)), 0.16, (1.28, 0.85, 0.72), 14, 10)
+            add_tube_between(bm_tir, Vector((cx - hw, wy, rad)), Vector((cx + hw, wy, rad)), rad, rad, 36)
+            add_tube_between(bm_rim, Vector((cx - hw * 1.02, wy, rad)), Vector((cx + hw * 1.02, wy, rad)), rad * 0.52, rad * 0.52, 24)
+    add_tube_between(bm_bmp, Vector((0.0, 0.65, 0.17)), Vector((0.0, 0.31, 0.48)), 0.012, 0.012, 12)
+    add_tube_between(bm_bmp, Vector((0.0, 0.295, 0.49)), Vector((0.0, 0.325, 0.47)), 0.145, 0.145, 24)
+    add_rounded_box(bm_sut, Vector((0.0, -0.08, 0.39)), (0.34, 0.22, 0.42), 0.055, 3, Matrix.Rotation(math.radians(-16.0), 4, "X"))
+    add_sphere(bm_sut, Vector((0.0, -0.11, 0.58)), 0.16, (1.28, 0.85, 0.72), 20, 14)
     for sx in (-1.0, 1.0):
-        add_tube_between(bm_sut, Vector((sx * 0.20, -0.10, 0.54)), Vector((sx * 0.17, 0.28, 0.48)), 0.048, 0.036, 10)
-        add_tube_between(bm_sut, Vector((sx * 0.11, 0.04, 0.19)), Vector((sx * 0.14, 0.66, 0.16)), 0.072, 0.048, 10)
-    add_sphere(bm_hlm, Vector((0.0, -0.09, 0.74)), 0.145, (0.94, 1.08, 1.00), 22, 16)
-    add_rounded_box(bm_acc, Vector((0.0, -0.10, 0.865)), (0.072, 0.21, 0.045), 0.014, 2)
-    add_sphere(bm_vis, Vector((0.0, -0.01, 0.735)), 0.118, (0.96, 0.76, 0.46), 16, 10)
+        add_tube_between(bm_sut, Vector((sx * 0.20, -0.10, 0.54)), Vector((sx * 0.17, 0.28, 0.48)), 0.048, 0.036, 14)
+        add_tube_between(bm_sut, Vector((sx * 0.11, 0.04, 0.19)), Vector((sx * 0.14, 0.66, 0.16)), 0.072, 0.048, 14)
+    add_sphere(bm_hlm, Vector((0.0, -0.09, 0.74)), 0.145, (0.94, 1.08, 1.00), 32, 20)
+    add_rounded_box(bm_acc, Vector((0.0, -0.10, 0.865)), (0.072, 0.21, 0.045), 0.014, 3)
+    add_sphere(bm_vis, Vector((0.0, -0.01, 0.735)), 0.118, (0.96, 0.76, 0.46), 24, 14)
 
     objs = [
         finalize_object("OppBumper", bm_bmp, mat_bmp, smooth=True, edge_split_deg=44.0, auto_uv_scale=2.5),
@@ -1228,8 +1229,8 @@ def build_tire_barrier():
     mat_rubber = make_mat("BarrierRubber", (0.068, 0.070, 0.076), metallic=0.0, roughness=0.78)
     bm = bmesh.new()
 
-    major_segs = 32
-    minor_segs = 14
+    major_segs = 48
+    minor_segs = 20
     major_r = 0.23
     minor_r = 0.105
 
@@ -1261,7 +1262,7 @@ def build_track_barrel():
     mat_lime = make_mat("LimeBarrel", (0.48, 0.88, 0.12), metallic=0.05, roughness=0.38, coat=0.35)
     bm = bmesh.new()
 
-    segs = 36
+    segs = 52
     profile = [
         (0.0, 0.0), (0.28, 0.0), (0.285, 0.04), (0.28, 0.25),
         (0.305, 0.275), (0.28, 0.30), (0.28, 0.44), (0.305, 0.465),
