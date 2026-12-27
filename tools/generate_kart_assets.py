@@ -240,6 +240,39 @@ def apply_box_uvs(bm, scale=2.5):
                 loop[uv_layer].uv = (co.x * scale, co.z * scale)
 
 
+def sanitize_bmesh(bm, weld_verts=True):
+    if weld_verts and bm.verts:
+        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-5)
+    if weld_verts and bm.edges:
+        bmesh.ops.dissolve_degenerate(bm, dist=1e-5, edges=list(bm.edges))
+    bm.normal_update()
+    bm.faces.ensure_lookup_table()
+    bad_faces = [
+        f
+        for f in bm.faces
+        if (not f.is_valid)
+        or f.calc_area() < 1e-8
+        or (not all(math.isfinite(c) for c in f.normal))
+        or f.normal.length < 1e-6
+    ]
+    if bad_faces:
+        bmesh.ops.delete(bm, geom=bad_faces, context="FACES")
+    bm.verts.ensure_lookup_table()
+    loose_verts = [v for v in bm.verts if not v.is_valid or len(v.link_faces) == 0]
+    if loose_verts:
+        bmesh.ops.delete(bm, geom=loose_verts, context="VERTS")
+    bm.normal_update()
+
+
+def sanitize_mesh_polygons(mesh):
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    sanitize_bmesh(bm, weld_verts=False)
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
 def finalize_object(
     name,
     bm,
@@ -249,9 +282,11 @@ def finalize_object(
     recalc_normals=True,
     auto_uv_scale=None,
 ):
-    if recalc_normals:
+    sanitize_bmesh(bm, weld_verts=True)
+    if recalc_normals and bm.faces:
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.normal_update()
+    sanitize_bmesh(bm, weld_verts=False)
+
     if auto_uv_scale is not None:
         apply_box_uvs(bm, auto_uv_scale)
     else:
@@ -301,6 +336,10 @@ def join_objects(objects, target_name):
 
 
 def export_selected_glb(filename, objects):
+    for o in objects:
+        if o.type == "MESH":
+            sanitize_mesh_polygons(o.data)
+
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
         obj.select_set(True)
@@ -351,14 +390,20 @@ def add_tube_between(bm, p0, p1, r0, r1, segments=24, cap=True, uv_scale_u=1.0, 
         f.loops[3][uv_layer].uv = (u0, v_top)
 
     if cap:
-        f0 = bm.faces.new(list(reversed(ring0)))
-        f1 = bm.faces.new(ring1)
-        for i, loop in enumerate(f0.loops):
-            a = 2.0 * math.pi * i / segments
-            loop[uv_layer].uv = (0.5 + 0.4 * math.cos(a), 0.5 + 0.4 * math.sin(a))
-        for i, loop in enumerate(f1.loops):
-            a = 2.0 * math.pi * i / segments
-            loop[uv_layer].uv = (0.5 + 0.4 * math.cos(a), 0.5 + 0.4 * math.sin(a))
+        c0 = bm.verts.new(p0)
+        c1 = bm.verts.new(p1)
+        for i in range(segments):
+            ni = (i + 1) % segments
+            a0 = 2.0 * math.pi * i / segments
+            a1 = 2.0 * math.pi * ni / segments
+            f0 = bm.faces.new((c0, ring0[ni], ring0[i]))
+            f0.loops[0][uv_layer].uv = (0.5, 0.5)
+            f0.loops[1][uv_layer].uv = (0.5 + 0.4 * math.cos(a1), 0.5 + 0.4 * math.sin(a1))
+            f0.loops[2][uv_layer].uv = (0.5 + 0.4 * math.cos(a0), 0.5 + 0.4 * math.sin(a0))
+            f1 = bm.faces.new((c1, ring1[i], ring1[ni]))
+            f1.loops[0][uv_layer].uv = (0.5, 0.5)
+            f1.loops[1][uv_layer].uv = (0.5 + 0.4 * math.cos(a0), 0.5 + 0.4 * math.sin(a0))
+            f1.loops[2][uv_layer].uv = (0.5 + 0.4 * math.cos(a1), 0.5 + 0.4 * math.sin(a1))
 
 
 def add_rounded_box(bm, center, size, bevel_width=0.008, bevel_segs=3, rot_matrix=None):
@@ -388,7 +433,7 @@ def add_sphere(bm, center, radius, scale_xyz=(1.0, 1.0, 1.0), u_segs=24, v_segs=
     bmesh.ops.create_uvsphere(bm, u_segments=u_segs, v_segments=v_segs, radius=radius, matrix=mat)
 
 
-def add_lathe_profile(bm, profile, segs, axis="X", assign_tire_uv=False):
+def add_lathe_profile(bm, profile, segs, axis="X", assign_tire_uv=False, symmetric_tire_uv=False):
     uv_layer = get_uv_layer(bm)
     rings = []
     for ax, r in profile:
@@ -409,12 +454,21 @@ def add_lathe_profile(bm, profile, segs, axis="X", assign_tire_uv=False):
             rings.append(ring)
 
     n = len(rings)
+    outer_span = 11.0
     for p in range(n - 1 if not assign_tire_uv else n):
         np = (p + 1) % n
         r0 = rings[p]
         r1 = rings[np]
-        v0 = p / float(n)
-        v1 = (p + 1) / float(n)
+        if symmetric_tire_uv:
+            if p < 11:
+                v0 = p / outer_span
+                v1 = (p + 1) / outer_span
+            else:
+                v0 = 0.02
+                v1 = 0.02
+        else:
+            v0 = p / float(n)
+            v1 = (p + 1) / float(n)
         if len(r0) == 1 and len(r1) > 1:
             for i in range(segs):
                 ni = (i + 1) % segs
@@ -483,8 +537,12 @@ def add_swept_band(bm, pts_xy, z_bot, z_top, thickness, closed=True):
             nj = (j + 1) % m
             bm.faces.new((r0[j], r1[j], r1[nj], r0[nj]))
     if not closed:
-        bm.faces.new(list(reversed(rings[0])))
-        bm.faces.new(rings[-1])
+        c0 = bm.verts.new(sum((v.co for v in rings[0]), Vector()) / m)
+        c1 = bm.verts.new(sum((v.co for v in rings[-1]), Vector()) / m)
+        for j in range(m):
+            nj = (j + 1) % m
+            bm.faces.new((c0, rings[0][nj], rings[0][j]))
+            bm.faces.new((c1, rings[-1][j], rings[-1][nj]))
 
 
 def add_lofted_tube(bm, sections, uv_scale_u=1.0, uv_scale_v=1.0, cap_start=True, cap_end=True):
@@ -509,9 +567,27 @@ def add_lofted_tube(bm, sections, uv_scale_u=1.0, uv_scale_v=1.0, cap_start=True
             f.loops[2][uv_layer].uv = (u1, v1)
             f.loops[3][uv_layer].uv = (u0, v1)
     if cap_start:
-        bm.faces.new(list(reversed(rings[0])))
+        c0 = bm.verts.new(sum((v.co for v in rings[0]), Vector()) / m)
+        for j in range(m):
+            nj = (j + 1) % m
+            f = bm.faces.new((c0, rings[0][nj], rings[0][j]))
+            for lp in f.loops:
+                lp[uv_layer].uv = (0.5, 0.0)
     if cap_end:
-        bm.faces.new(rings[-1])
+        c1 = bm.verts.new(sum((v.co for v in rings[-1]), Vector()) / m)
+        for j in range(m):
+            nj = (j + 1) % m
+            f = bm.faces.new((c1, rings[-1][j], rings[-1][nj]))
+            for lp in f.loops:
+                lp[uv_layer].uv = (0.5, uv_scale_v)
+
+
+def _make_oval_ring(center, rx, rz, segs):
+    ring = []
+    for j in range(segs):
+        a = 2.0 * math.pi * j / segs
+        ring.append(Vector((center.x + math.cos(a) * rx, center.y, center.z + math.sin(a) * rz)))
+    return ring
 
 
 def build_steering_wheel():
@@ -643,11 +719,16 @@ def build_steering_wheel():
         add_tube_between(bm_rub, cable_pts[i], cable_pts[i + 1], 0.0032, 0.0032, 12)
 
     bm_scr = bmesh.new()
+    uv_scr = get_uv_layer(bm_scr)
     v0 = bm_scr.verts.new(Vector((-0.056, -0.0335, 0.002)))
     v1 = bm_scr.verts.new(Vector((0.056, -0.0335, 0.002)))
     v2 = bm_scr.verts.new(Vector((0.056, -0.0335, 0.064)))
     v3 = bm_scr.verts.new(Vector((-0.056, -0.0335, 0.064)))
-    bm_scr.faces.new((v0, v1, v2, v3))
+    f_scr = bm_scr.faces.new((v0, v1, v2, v3))
+    f_scr.loops[0][uv_scr].uv = (0.0, 0.0)
+    f_scr.loops[1][uv_scr].uv = (1.0, 0.0)
+    f_scr.loops[2][uv_scr].uv = (1.0, 1.0)
+    f_scr.loops[3][uv_scr].uv = (0.0, 1.0)
 
     objs = [
         finalize_object("RimGrip", bm_rim, mat_grip, smooth=True, edge_split_deg=65.0, auto_uv_scale=6.0),
@@ -770,15 +851,15 @@ def build_kart_wheel_generic(filename, obj_name, radius, half_width, is_rear=Fal
     ]
 
     bm_tire = bmesh.new()
-    add_lathe_profile(bm_tire, tire_profile, segs, axis="X", assign_tire_uv=True)
+    add_lathe_profile(bm_tire, tire_profile, segs, axis="X", assign_tire_uv=True, symmetric_tire_uv=True)
 
     bm_lip = bmesh.new()
     lip_profile = [
         (-hw * 0.89, rim_r * 0.94), (-hw * 0.94, rim_r * 1.03),
         (-hw * 0.84, rim_r * 1.055), (-hw * 0.74, rim_r * 0.93),
     ]
-    add_lathe_profile(bm_lip, lip_profile, segs, axis="X", assign_tire_uv=True)
-    add_lathe_profile(bm_lip, [(-x, r) for (x, r) in reversed(lip_profile)], segs, axis="X", assign_tire_uv=True)
+    add_lathe_profile(bm_lip, lip_profile, segs, axis="X", assign_tire_uv=True, symmetric_tire_uv=False)
+    add_lathe_profile(bm_lip, [(-x, r) for (x, r) in reversed(lip_profile)], segs, axis="X", assign_tire_uv=True, symmetric_tire_uv=False)
 
     bm_rim = bmesh.new()
     hub_w = hw * 0.52
@@ -888,6 +969,8 @@ def build_kart_chassis():
         add_tube_between(bm_frm, Vector((sx * 0.26, 0.70, 0.11)), Vector((sx * 0.42, 0.70, 0.135)), 0.018, 0.018, 16)
         add_rounded_box(bm_stl, Vector((sx * 0.422, 0.70, 0.184)), (0.042, 0.036, 0.010), 0.002, 2)
         add_rounded_box(bm_stl, Vector((sx * 0.422, 0.70, 0.086)), (0.042, 0.036, 0.010), 0.002, 2)
+        # Передние болты поворотного кулака (C-bracket)
+        add_tube_between(bm_stl, Vector((sx * 0.422, 0.70, 0.080)), Vector((sx * 0.422, 0.70, 0.194)), 0.008, 0.008, 12)
 
     add_tube_between(bm_frm, Vector((-0.26, 0.65, 0.12)), Vector((0.0, 0.65, 0.162)), 0.014, 0.014, 16)
     add_tube_between(bm_frm, Vector((0.26, 0.65, 0.12)), Vector((0.0, 0.65, 0.162)), 0.014, 0.014, 16)
@@ -900,12 +983,18 @@ def build_kart_chassis():
     add_rounded_box(bm_red, Vector((0.0, 0.90, 0.255)), (0.52, 0.22, 0.078), 0.024, 4, nose_rot)
     add_rounded_box(bm_red, Vector((0.0, 0.80, 0.295)), (0.34, 0.16, 0.068), 0.022, 3, nose_rot)
     add_rounded_box(bm_wht, Vector((0.0, 0.87, 0.298)), (0.28, 0.14, 0.012), 0.004, 2, nose_rot)
+    for bx in (-0.11, 0.11):
+        add_tube_between(bm_stl, Vector((bx, 0.86, 0.302)), Vector((bx, 0.86, 0.312)), 0.0055, 0.0055, 10)
     for sx in (-1.0, 1.0):
         rot_f = Matrix.Rotation(math.radians(-sx * 24.0), 4, "Z") @ Matrix.Rotation(math.radians(-14.0), 4, "X")
         add_rounded_box(bm_red, Vector((sx * 0.38, 0.895, 0.242)), (0.32, 0.14, 0.056), 0.018, 3, rot_f)
         add_rounded_box(bm_red, Vector((sx * 0.495, 0.02, 0.225)), (0.22, 0.86, 0.145), 0.036, 4)
         add_rounded_box(bm_wht, Vector((sx * 0.545, 0.10, 0.292)), (0.10, 0.36, 0.016), 0.005, 2)
         add_rounded_box(bm_red, Vector((sx * 0.50, -0.44, 0.295)), (0.24, 0.42, 0.088), 0.026, 3)
+        # Жабры / вентиляционные рёбра боковых понтонов
+        for k in range(4):
+            ry = -0.14 + k * 0.085
+            add_rounded_box(bm_bmp, Vector((sx * 0.555, ry, 0.245)), (0.04, 0.028, 0.055), 0.004, 2)
 
     add_rounded_box(bm_bmp, Vector((0.325, 0.05, 0.185)), (0.17, 0.58, 0.15), 0.026, 3)
     for k in range(6):
@@ -920,6 +1009,7 @@ def build_kart_chassis():
     for sx in (-1.0, 1.0):
         add_rounded_box(bm_seat, Vector((sx * 0.195, -0.05, 0.22)), (0.042, 0.30, 0.18), 0.014, 3)
         add_tube_between(bm_stl, Vector((sx * 0.20, -0.14, 0.14)), Vector((sx * 0.28, -0.22, 0.12)), 0.008, 0.008, 12)
+        add_tube_between(bm_stl, Vector((sx * 0.16, -0.22, 0.44)), Vector((sx * 0.22, -0.44, 0.20)), 0.008, 0.008, 12)
 
     add_tube_between(bm_stl, Vector((-0.53, -0.36, 0.145)), Vector((0.53, -0.36, 0.145)), 0.020, 0.020, 24)
     add_tube_between(bm_stl, Vector((-0.14, -0.36, 0.145)), Vector((-0.125, -0.36, 0.145)), 0.092, 0.092, 32)
@@ -927,6 +1017,7 @@ def build_kart_chassis():
     add_tube_between(bm_frm, Vector((0.18, -0.36, 0.145)), Vector((0.195, -0.36, 0.145)), 0.088, 0.088, 28)
     add_rounded_box(bm_eng, Vector((0.28, -0.28, 0.26)), (0.28, 0.28, 0.24), 0.024, 3)
     add_rounded_box(bm_bmp, Vector((0.28, -0.30, 0.34)), (0.24, 0.22, 0.14), 0.020, 3)
+    add_tube_between(bm_stl, Vector((0.26, -0.40, 0.28)), Vector((0.22, -0.56, 0.26)), 0.020, 0.020, 16)
     add_tube_between(bm_frm, Vector((0.10, -0.58, 0.25)), Vector((0.36, -0.58, 0.25)), 0.056, 0.056, 24)
     add_rounded_box(bm_wht, Vector((0.0, -0.68, 0.32)), (0.28, 0.022, 0.18), 0.006, 2)
 
@@ -978,14 +1069,17 @@ def build_pedal(filename, is_gas=True):
 
 def build_racing_glove(side_sign, filename):
     clear_scene()
-    mat_leather = make_mat("GloveBlack", (0.062, 0.066, 0.074), metallic=0.04, roughness=0.58)
-    mat_suede = make_mat("GloveSuede", (0.095, 0.096, 0.105), metallic=0.0, roughness=0.84)
-    mat_cuff = make_mat("GloveCuffTeal", (0.06, 0.56, 0.42), metallic=0.0, roughness=0.76)
-    mat_strap = make_mat("WristStrapBlue", (0.12, 0.62, 0.90), metallic=0.05, roughness=0.45)
+    mat_leather = make_mat("GloveBlack", (0.058, 0.062, 0.070), metallic=0.04, roughness=0.56)
+    mat_suede = make_mat("GloveSuede", (0.092, 0.094, 0.102), metallic=0.0, roughness=0.86)
+    # Единый тёмно-угольный цвет с SuitCuffDark для бесшовного шарового шарнира запястья
+    mat_cuff = make_mat("GloveCuffDark", (0.072, 0.076, 0.086), metallic=0.0, roughness=0.78)
+    mat_strap = make_mat("WristStrapBlue", (0.12, 0.42, 0.68), metallic=0.05, roughness=0.45)
     mat_metal = make_mat("WatchSteel", (0.78, 0.80, 0.84), metallic=0.95, roughness=0.16)
     mat_dial = make_mat("WatchDial", (0.05, 0.07, 0.10), metallic=0.35, roughness=0.14, coat=0.9)
 
     s = side_sign
+    wrist_center = Vector((s * 0.018, -0.082, -0.004))
+
     bm_lth = bmesh.new()
     bm_sde = bmesh.new()
     bm_cuf = bmesh.new()
@@ -993,19 +1087,44 @@ def build_racing_glove(side_sign, filename):
     bm_mtl = bmesh.new()
     bm_dil = bmesh.new()
 
-    add_rounded_box(bm_lth, Vector((s * 0.017, -0.036, 0.000)), (0.034, 0.066, 0.088), 0.012, 3)
-    add_rounded_box(bm_sde, Vector((s * 0.003, -0.022, 0.000)), (0.014, 0.036, 0.074), 0.006, 3)
-    add_rounded_box(bm_lth, Vector((s * 0.024, -0.008, 0.000)), (0.016, 0.020, 0.082), 0.006, 3)
+    # Ладонь и тыльная часть кисти
+    add_rounded_box(bm_lth, Vector((s * 0.017, -0.036, 0.000)), (0.034, 0.064, 0.086), 0.012, 3)
+    add_rounded_box(bm_sde, Vector((s * 0.003, -0.022, 0.000)), (0.014, 0.036, 0.072), 0.006, 3)
+    add_rounded_box(bm_lth, Vector((s * 0.024, -0.008, 0.000)), (0.016, 0.020, 0.080), 0.006, 3)
 
-    # Компактный, анатомичный переход манжеты внутрь предплечья без раздутия
-    add_tube_between(bm_lth, Vector((s * 0.019, -0.052, -0.004)), Vector((s * 0.021, -0.100, -0.007)), 0.033, 0.032, 32)
-    add_tube_between(bm_cuf, Vector((s * 0.021, -0.095, -0.007)), Vector((s * 0.021, -0.122, -0.007)), 0.033, 0.0335, 32)
-    add_tube_between(bm_str, Vector((s * 0.020, -0.088, -0.006)), Vector((s * 0.021, -0.097, -0.007)), 0.0335, 0.0335, 32)
+    # Плавный анатомический переход от плоской ладони к запястью
+    wrist_lth_secs = [
+        _make_oval_ring(Vector((s * 0.0170, -0.048, -0.0010)), 0.0210, 0.0400, 32),
+        _make_oval_ring(Vector((s * 0.0175, -0.058, -0.0020)), 0.0270, 0.0370, 32),
+        _make_oval_ring(Vector((s * 0.0178, -0.066, -0.0028)), 0.0315, 0.0352, 32),
+    ]
+    add_lofted_tube(bm_lth, wrist_lth_secs, uv_scale_u=1.0, uv_scale_v=0.4, cap_start=True, cap_end=False)
 
+    # Овальная манжета и шаровой шарнир точно в wrist_center (без плоского среза!)
+    cuff_secs = [
+        _make_oval_ring(Vector((s * 0.0178, -0.064, -0.0026)), 0.0324, 0.0355, 36),
+        _make_oval_ring(Vector((s * 0.0180, -0.074, -0.0034)), 0.0334, 0.0342, 36),
+        _make_oval_ring(wrist_center, 0.0336, 0.0336, 36),
+    ]
+    add_lofted_tube(bm_cuf, cuff_secs, uv_scale_u=1.0, uv_scale_v=0.4, cap_start=True, cap_end=False)
+    add_sphere(bm_cuf, wrist_center, 0.0336, (1.0, 1.0, 1.0), 36, 24)
+
+    # Овальный ремешок запястья смещён ближе к кисти, чтобы не пересекать шарнир
+    strap_secs = [
+        _make_oval_ring(Vector((s * 0.0174, -0.055, -0.0018)), 0.0285, 0.0388, 32),
+        _make_oval_ring(Vector((s * 0.0176, -0.062, -0.0024)), 0.0312, 0.0372, 32),
+    ]
+    add_lofted_tube(bm_str, strap_secs, uv_scale_u=1.0, uv_scale_v=0.2, cap_start=True, cap_end=True)
+
+    # Часы на левой руке, смещены дистальнее шарнира запястья
     if side_sign < 0.0:
-        add_tube_between(bm_mtl, Vector((-0.020, -0.078, -0.006)), Vector((-0.021, -0.092, -0.007)), 0.0348, 0.0348, 32)
-        add_tube_between(bm_mtl, Vector((-0.028, -0.085, 0.025)), Vector((-0.028, -0.085, 0.037)), 0.0180, 0.0175, 24)
-        add_tube_between(bm_dil, Vector((-0.028, -0.085, 0.035)), Vector((-0.028, -0.085, 0.038)), 0.0145, 0.0145, 24)
+        band_secs = [
+            _make_oval_ring(Vector((-0.0176, -0.059, -0.0022)), 0.0326, 0.0380, 32),
+            _make_oval_ring(Vector((-0.0179, -0.072, -0.0033)), 0.0346, 0.0365, 32),
+        ]
+        add_lofted_tube(bm_mtl, band_secs, uv_scale_u=1.0, uv_scale_v=0.2, cap_start=True, cap_end=True)
+        add_tube_between(bm_mtl, Vector((-0.022, -0.0655, 0.028)), Vector((-0.022, -0.0655, 0.040)), 0.0175, 0.0170, 28)
+        add_tube_between(bm_dil, Vector((-0.022, -0.0655, 0.0385)), Vector((-0.022, -0.0655, 0.0408)), 0.0142, 0.0142, 28)
 
     finger_zs = [0.030, 0.010, -0.010, -0.029]
     finger_rads = [0.0098, 0.0102, 0.0095, 0.0083]
@@ -1014,20 +1133,27 @@ def build_racing_glove(side_sign, filename):
         p_front = Vector((s * 0.008, 0.026, fz))
         p_curl = Vector((-s * 0.020, 0.019, fz - 0.001))
         p_tip = Vector((-s * 0.026, 0.003, fz - 0.002))
-        add_tube_between(bm_lth, p_knuckle, p_front, fr, fr * 0.94, 18)
-        add_tube_between(bm_sde, p_front, p_curl, fr * 0.92, fr * 0.86, 18)
-        add_tube_between(bm_sde, p_curl, p_tip, fr * 0.85, fr * 0.74, 16)
+        add_sphere(bm_lth, p_knuckle, fr * 1.02, (1.0, 1.0, 1.0), 16, 12)
+        add_tube_between(bm_lth, p_knuckle, p_front, fr, fr * 0.94, 18, cap=False)
+        add_sphere(bm_sde, p_front, fr * 0.94, (1.0, 1.0, 1.0), 16, 12)
+        add_tube_between(bm_sde, p_front, p_curl, fr * 0.92, fr * 0.86, 18, cap=False)
+        add_sphere(bm_sde, p_curl, fr * 0.87, (1.0, 1.0, 1.0), 16, 12)
+        add_tube_between(bm_sde, p_curl, p_tip, fr * 0.85, fr * 0.74, 16, cap=False)
+        add_sphere(bm_sde, p_tip, fr * 0.74, (1.0, 1.0, 1.0), 14, 10)
 
     t0 = Vector((s * 0.002, -0.028, 0.034))
     t1 = Vector((-s * 0.019, -0.008, 0.038))
     t2 = Vector((-s * 0.028, 0.012, 0.022))
-    add_tube_between(bm_lth, t0, t1, 0.0122, 0.0112, 18)
-    add_tube_between(bm_sde, t1, t2, 0.0108, 0.0092, 16)
+    add_sphere(bm_lth, t0, 0.0122, (1.0, 1.0, 1.0), 16, 12)
+    add_tube_between(bm_lth, t0, t1, 0.0122, 0.0112, 18, cap=False)
+    add_sphere(bm_sde, t1, 0.0110, (1.0, 1.0, 1.0), 16, 12)
+    add_tube_between(bm_sde, t1, t2, 0.0108, 0.0092, 16, cap=False)
+    add_sphere(bm_sde, t2, 0.0092, (1.0, 1.0, 1.0), 14, 10)
 
     objs = [
         finalize_object("GloveBlack", bm_lth, mat_leather, smooth=True, edge_split_deg=55.0, auto_uv_scale=6.0),
         finalize_object("GloveSuede", bm_sde, mat_suede, smooth=True, edge_split_deg=55.0, auto_uv_scale=6.0),
-        finalize_object("GloveCuffTeal", bm_cuf, mat_cuff, smooth=True, edge_split_deg=55.0, auto_uv_scale=8.0),
+        finalize_object("GloveCuffDark", bm_cuf, mat_cuff, smooth=True, edge_split_deg=60.0, auto_uv_scale=6.0),
         finalize_object("WristStrapBlue", bm_str, mat_strap, smooth=True, edge_split_deg=55.0, auto_uv_scale=6.0),
     ]
     if side_sign < 0.0:
@@ -1044,26 +1170,53 @@ def build_anatomical_limb(
     radii_profile,
     tex_name,
     add_knee_pad=False,
-    add_cuff=False,
+    add_wrist_cuff=False,
+    start_joint_r=0.0,
+    end_joint_r=0.0,
 ):
     clear_scene()
     tex_suit = make_suit_grid_texture(tex_name)
     mat_suit = make_mat("SuitGrid", (0.14, 0.15, 0.17), metallic=0.0, roughness=0.78, image=tex_suit)
+    mat_cuff = make_mat("SuitCuffDark", (0.072, 0.076, 0.086), metallic=0.0, roughness=0.78)
 
     bm_suit = bmesh.new()
     segs = 36
     sections = []
     for y_pos, rx, rz in radii_profile:
+        fold = 1.0 + 0.020 * math.sin(y_pos * 34.0)
         sec = []
-        fold = 1.0 + 0.022 * math.sin(y_pos * 34.0)
         for j in range(segs):
             a = 2.0 * math.pi * j / segs
-            ca, sa = math.cos(a), math.sin(a)
-            sec.append(Vector((ca * rx * fold, y_pos, sa * rz * fold)))
+            sec.append(Vector((math.cos(a) * rx * fold, y_pos, math.sin(a) * rz * fold)))
         sections.append(sec)
-    add_lofted_tube(bm_suit, sections, uv_scale_u=1.0, uv_scale_v=length * 2.4, cap_start=True, cap_end=True)
+    add_lofted_tube(bm_suit, sections, uv_scale_u=1.0, uv_scale_v=length * 2.4, cap_start=False, cap_end=False)
 
-    objs = [finalize_object(obj_name + "_Suit", bm_suit, mat_suit, smooth=True, edge_split_deg=58.0)]
+    objs = [finalize_object(obj_name + "_Suit", bm_suit, mat_suit, smooth=True, edge_split_deg=60.0)]
+
+    bm_c = bmesh.new()
+    has_cuff_geom = False
+
+    if start_joint_r > 0.0:
+        add_sphere(bm_c, Vector((0.0, 0.0, 0.0)), start_joint_r, (1.0, 1.0, 1.0), 32, 20)
+        has_cuff_geom = True
+    if end_joint_r > 0.0:
+        add_sphere(bm_c, Vector((0.0, length, 0.0)), end_joint_r, (1.0, 1.0, 1.0), 36, 24)
+        has_cuff_geom = True
+
+    if add_wrist_cuff:
+        cuff_secs = [
+            _make_oval_ring(Vector((0.0, length - 0.042, 0.0)), 0.0385, 0.0390, 36),
+            _make_oval_ring(Vector((0.0, length - 0.022, 0.0)), 0.0360, 0.0364, 36),
+            _make_oval_ring(Vector((0.0, length - 0.006, 0.0)), 0.0332, 0.0334, 36),
+            _make_oval_ring(Vector((0.0, length, 0.0)), 0.0322, 0.0322, 36),
+        ]
+        add_lofted_tube(bm_c, cuff_secs, uv_scale_u=1.0, uv_scale_v=0.4, cap_start=True, cap_end=False)
+        has_cuff_geom = True
+
+    if has_cuff_geom:
+        objs.append(finalize_object(obj_name + "_JointCuff", bm_c, mat_cuff, smooth=True, edge_split_deg=60.0, auto_uv_scale=5.0))
+    else:
+        bm_c.free()
 
     if add_knee_pad:
         mat_pad = make_mat("KneeArmor", (0.06, 0.065, 0.078), metallic=0.04, roughness=0.72)
@@ -1071,52 +1224,59 @@ def build_anatomical_limb(
         add_sphere(bm_pad, Vector((0.0, 0.008, 0.036)), 0.056, (1.02, 1.32, 0.68), 24, 16)
         objs.append(finalize_object(obj_name + "_Pad", bm_pad, mat_pad, smooth=True, edge_split_deg=55.0, auto_uv_scale=4.0))
 
-    if add_cuff:
-        mat_cuff = make_mat("SuitCuffTeal", (0.06, 0.56, 0.42), metallic=0.0, roughness=0.78)
-        bm_c = bmesh.new()
-        r_end = radii_profile[-1][1]
-        add_tube_between(bm_c, Vector((0.0, length - 0.026, 0.0)), Vector((0.0, length + 0.006, 0.0)), r_end * 1.02, r_end * 0.96, 32)
-        objs.append(finalize_object(obj_name + "_Cuff", bm_c, mat_cuff, smooth=True, edge_split_deg=55.0, auto_uv_scale=6.0))
-
     joined = join_objects(objs, obj_name)
     export_selected_glb(filename, [joined])
 
 
 def build_driver_limbs_and_torso():
+    # Длины строго совпадают с константами в scripts/kart_controller.gd
     ua_prof = [
-        (-0.02, 0.056, 0.058), (0.03, 0.064, 0.066), (0.10, 0.059, 0.061),
-        (0.18, 0.054, 0.056), (0.25, 0.049, 0.051), (0.30, 0.045, 0.046),
+        (0.00, 0.056, 0.058), (0.04, 0.062, 0.064), (0.11, 0.057, 0.059),
+        (0.18, 0.052, 0.054), (0.24, 0.048, 0.050), (0.27, 0.046, 0.047),
     ]
-    build_anatomical_limb("driver_upper_arm.glb", "DriverUpperArm", 0.29, ua_prof, "TexSuitUA", add_knee_pad=False, add_cuff=False)
+    build_anatomical_limb(
+        "driver_upper_arm.glb", "DriverUpperArm", 0.27, ua_prof, "TexSuitUA",
+        add_knee_pad=False, add_wrist_cuff=False, start_joint_r=0.057, end_joint_r=0.047,
+    )
 
     fa_prof = [
-        (-0.015, 0.046, 0.047), (0.04, 0.050, 0.051), (0.12, 0.046, 0.047),
-        (0.20, 0.041, 0.042), (0.265, 0.036, 0.037),
+        (0.00, 0.044, 0.045), (0.05, 0.049, 0.050), (0.12, 0.045, 0.046),
+        (0.18, 0.040, 0.041), (0.215, 0.0365, 0.0375),
     ]
-    build_anatomical_limb("driver_forearm.glb", "DriverForearm", 0.26, fa_prof, "TexSuitFA", add_knee_pad=False, add_cuff=True)
+    build_anatomical_limb(
+        "driver_forearm.glb", "DriverForearm", 0.25, fa_prof, "TexSuitFA",
+        add_knee_pad=False, add_wrist_cuff=True, start_joint_r=0.044, end_joint_r=0.0322,
+    )
 
     th_prof = [
-        (-0.04, 0.088, 0.084), (0.06, 0.092, 0.086), (0.18, 0.084, 0.080),
-        (0.30, 0.072, 0.070), (0.39, 0.064, 0.064), (0.44, 0.060, 0.060),
+        (0.00, 0.086, 0.082), (0.08, 0.092, 0.086), (0.18, 0.084, 0.080),
+        (0.30, 0.072, 0.070), (0.39, 0.064, 0.064), (0.43, 0.060, 0.060),
     ]
-    build_anatomical_limb("driver_thigh.glb", "DriverThigh", 0.43, th_prof, "TexSuitTH", add_knee_pad=False, add_cuff=False)
+    build_anatomical_limb(
+        "driver_thigh.glb", "DriverThigh", 0.43, th_prof, "TexSuitTH",
+        add_knee_pad=False, add_wrist_cuff=False, start_joint_r=0.085, end_joint_r=0.062,
+    )
 
     sh_prof = [
-        (-0.025, 0.060, 0.060), (0.06, 0.064, 0.066), (0.16, 0.062, 0.064),
-        (0.28, 0.053, 0.055), (0.38, 0.046, 0.048), (0.42, 0.044, 0.045),
+        (0.00, 0.059, 0.059), (0.07, 0.064, 0.066), (0.17, 0.061, 0.063),
+        (0.29, 0.052, 0.054), (0.37, 0.046, 0.048), (0.41, 0.043, 0.044),
     ]
-    build_anatomical_limb("driver_shin.glb", "DriverShin", 0.41, sh_prof, "TexSuitSH", add_knee_pad=True, add_cuff=False)
+    build_anatomical_limb(
+        "driver_shin.glb", "DriverShin", 0.41, sh_prof, "TexSuitSH",
+        add_knee_pad=True, add_wrist_cuff=False, start_joint_r=0.060, end_joint_r=0.043,
+    )
 
     clear_scene()
     tex_suit = make_suit_grid_texture("TexSuitTorso")
     mat_suit = make_mat("SuitGrid", (0.14, 0.15, 0.17), metallic=0.0, roughness=0.78, image=tex_suit)
-    mat_belt = make_mat("SuitBelt", (0.06, 0.56, 0.42), metallic=0.0, roughness=0.72)
+    mat_belt = make_mat("SuitBelt", (0.06, 0.42, 0.34), metallic=0.0, roughness=0.72)
     bm_t = bmesh.new()
     bm_b = bmesh.new()
     add_rounded_box(bm_t, Vector((0.0, -0.02, 0.21)), (0.31, 0.24, 0.15), 0.045, 4)
-    add_rounded_box(bm_t, Vector((0.0, -0.10, 0.36)), (0.32, 0.18, 0.26), 0.045, 4, Matrix.Rotation(math.radians(-18.0), 4, "X"))
-    add_sphere(bm_t, Vector((-0.21, -0.13, 0.47)), 0.082, (1.1, 1.0, 0.85), 24, 16)
-    add_sphere(bm_t, Vector((0.21, -0.13, 0.47)), 0.082, (1.1, 1.0, 0.85), 24, 16)
+    add_rounded_box(bm_t, Vector((0.0, -0.10, 0.38)), (0.32, 0.18, 0.28), 0.045, 4, Matrix.Rotation(math.radians(-18.0), 4, "X"))
+    # Плечи совмещены с kart_controller.gd (±0.225, 0.520, 0.115 в Godot)
+    add_sphere(bm_t, Vector((-0.215, -0.115, 0.515)), 0.080, (1.08, 1.0, 0.88), 24, 16)
+    add_sphere(bm_t, Vector((0.215, -0.115, 0.515)), 0.080, (1.08, 1.0, 0.88), 24, 16)
     add_rounded_box(bm_b, Vector((0.0, -0.04, 0.295)), (0.33, 0.21, 0.036), 0.010, 3)
     objs = [
         finalize_object("TorsoSuit", bm_t, mat_suit, smooth=True, edge_split_deg=60.0, auto_uv_scale=2.2),
@@ -1141,6 +1301,7 @@ def build_driver_foot(side_sign, filename):
     add_rounded_box(bm_up, Vector((0.0, 0.062, -0.028)), (0.088, 0.214, 0.056), 0.020, 4)
     add_sphere(bm_up, Vector((0.0, 0.146, -0.036)), 0.044, (0.98, 1.24, 0.66), 24, 16)
     add_tube_between(bm_up, Vector((0.0, -0.004, -0.032)), Vector((0.0, -0.006, 0.028)), 0.044, 0.041, 24)
+    add_sphere(bm_dk, Vector((0.0, -0.005, 0.020)), 0.0415, (1.0, 1.0, 1.0), 22, 16)
     add_rounded_box(bm_dk, Vector((0.0, -0.036, -0.024)), (0.078, 0.028, 0.064), 0.010, 3)
     add_rounded_box(bm_up, Vector((0.0, 0.036, 0.006)), (0.048, 0.056, 0.026), 0.008, 3, Matrix.Rotation(math.radians(-26.0), 4, "X"))
     for k in range(4):
@@ -1181,33 +1342,54 @@ def build_opponent_kart():
     bm_acc = bmesh.new()
 
     bumper_poly = [
-        (0.0, 0.98), (0.50, 0.92), (0.64, 0.76), (0.64, -0.68),
+        (0.0, 0.98), (0.28, 0.96), (0.50, 0.92), (0.64, 0.76), (0.64, -0.68),
         (0.46, -0.77), (0.0, -0.78), (-0.46, -0.77), (-0.64, -0.68),
-        (-0.64, 0.76), (-0.50, 0.92),
+        (-0.64, 0.76), (-0.50, 0.92), (-0.28, 0.96),
     ]
     add_swept_band(bm_bmp, bumper_poly, 0.055, 0.23, 0.088, closed=True)
     add_rounded_box(bm_bmp, Vector((0.0, 0.10, 0.075)), (0.76, 1.48, 0.036), 0.008, 2)
     add_rounded_box(bm_red, Vector((0.0, 0.86, 0.25)), (0.58, 0.26, 0.095), 0.025, 3)
     add_rounded_box(bm_red, Vector((0.0, -0.50, 0.28)), (0.76, 0.42, 0.16), 0.028, 3)
-    for sx in (-1.0, 1.0):
-        add_rounded_box(bm_red, Vector((sx * 0.48, 0.06, 0.22)), (0.24, 0.86, 0.15), 0.030, 3)
-        add_rounded_box(bm_bmp, Vector((sx * 0.19, -0.02, 0.24)), (0.045, 0.30, 0.20), 0.012, 2)
     add_rounded_box(bm_wht, Vector((0.0, -0.72, 0.31)), (0.28, 0.024, 0.18), 0.006, 2)
+    # Задняя ось, тормозной диск, звезда и выхлоп (видны в POV позади соперника)
+    add_tube_between(bm_rim, Vector((-0.52, -0.36, 0.145)), Vector((0.52, -0.36, 0.145)), 0.018, 0.018, 20)
+    add_tube_between(bm_rim, Vector((-0.14, -0.36, 0.145)), Vector((-0.125, -0.36, 0.145)), 0.092, 0.092, 28)
+    add_tube_between(bm_bmp, Vector((0.18, -0.36, 0.145)), Vector((0.195, -0.36, 0.145)), 0.088, 0.088, 24)
+    add_tube_between(bm_bmp, Vector((0.12, -0.58, 0.24)), Vector((0.36, -0.58, 0.24)), 0.052, 0.052, 20)
+
+    for sx in (-1.0, 1.0):
+        add_rounded_box(bm_red, Vector((sx * 0.48, 0.06, 0.22)), (0.24, 0.86, 0.15), 0.030, 4)
+        add_rounded_box(bm_bmp, Vector((sx * 0.19, -0.02, 0.24)), (0.045, 0.30, 0.20), 0.012, 2)
+        add_rounded_box(bm_wht, Vector((sx * 0.535, 0.06, 0.288)), (0.08, 0.34, 0.014), 0.004, 2)
+        for k in range(3):
+            add_rounded_box(bm_bmp, Vector((sx * 0.54, -0.10 + k * 0.09, 0.23)), (0.035, 0.026, 0.052), 0.004, 2)
+
     for sx in (-1.0, 1.0):
         for wy, rad, hw in ((0.70, 0.135, 0.065), (-0.36, 0.145, 0.095)):
             cx = sx * (0.49 if wy > 0 else 0.52)
             add_tube_between(bm_tir, Vector((cx - hw, wy, rad)), Vector((cx + hw, wy, rad)), rad, rad, 36)
             add_tube_between(bm_rim, Vector((cx - hw * 1.02, wy, rad)), Vector((cx + hw * 1.02, wy, rad)), rad * 0.52, rad * 0.52, 24)
+            add_tube_between(bm_bmp, Vector((cx - hw * 1.04, wy, rad)), Vector((cx + hw * 1.04, wy, rad)), rad * 0.18, rad * 0.18, 16)
+
+    # Кокпит, руль, подголовник и пилот с гладкими суставами
     add_tube_between(bm_bmp, Vector((0.0, 0.65, 0.17)), Vector((0.0, 0.31, 0.48)), 0.012, 0.012, 12)
     add_tube_between(bm_bmp, Vector((0.0, 0.295, 0.49)), Vector((0.0, 0.325, 0.47)), 0.145, 0.145, 24)
-    add_rounded_box(bm_sut, Vector((0.0, -0.08, 0.39)), (0.34, 0.22, 0.42), 0.055, 3, Matrix.Rotation(math.radians(-16.0), 4, "X"))
-    add_sphere(bm_sut, Vector((0.0, -0.11, 0.58)), 0.16, (1.28, 0.85, 0.72), 20, 14)
+    add_rounded_box(bm_bmp, Vector((0.0, -0.22, 0.40)), (0.28, 0.055, 0.26), 0.016, 3, Matrix.Rotation(math.radians(-16.0), 4, "X"))
+    add_rounded_box(bm_sut, Vector((0.0, -0.08, 0.39)), (0.34, 0.22, 0.42), 0.055, 4, Matrix.Rotation(math.radians(-16.0), 4, "X"))
+    add_sphere(bm_sut, Vector((0.0, -0.11, 0.58)), 0.16, (1.28, 0.85, 0.72), 24, 16)
     for sx in (-1.0, 1.0):
-        add_tube_between(bm_sut, Vector((sx * 0.20, -0.10, 0.54)), Vector((sx * 0.17, 0.28, 0.48)), 0.048, 0.036, 14)
-        add_tube_between(bm_sut, Vector((sx * 0.11, 0.04, 0.19)), Vector((sx * 0.14, 0.66, 0.16)), 0.072, 0.048, 14)
-    add_sphere(bm_hlm, Vector((0.0, -0.09, 0.74)), 0.145, (0.94, 1.08, 1.00), 32, 20)
+        sh = Vector((sx * 0.20, -0.10, 0.54))
+        el = Vector((sx * 0.24, 0.09, 0.48))
+        wr = Vector((sx * 0.16, 0.29, 0.48))
+        add_sphere(bm_sut, sh, 0.055, (1.0, 1.0, 1.0), 16, 12)
+        add_tube_between(bm_sut, sh, el, 0.048, 0.042, 16, cap=False)
+        add_sphere(bm_sut, el, 0.042, (1.0, 1.0, 1.0), 16, 12)
+        add_tube_between(bm_sut, el, wr, 0.040, 0.032, 16, cap=False)
+        add_sphere(bm_bmp, wr, 0.034, (1.0, 1.0, 1.0), 14, 10)
+        add_tube_between(bm_sut, Vector((sx * 0.11, 0.04, 0.19)), Vector((sx * 0.14, 0.66, 0.16)), 0.072, 0.048, 16)
+    add_sphere(bm_hlm, Vector((0.0, -0.09, 0.74)), 0.145, (0.94, 1.08, 1.00), 36, 24)
     add_rounded_box(bm_acc, Vector((0.0, -0.10, 0.865)), (0.072, 0.21, 0.045), 0.014, 3)
-    add_sphere(bm_vis, Vector((0.0, -0.01, 0.735)), 0.118, (0.96, 0.76, 0.46), 24, 14)
+    add_sphere(bm_vis, Vector((0.0, -0.01, 0.735)), 0.118, (0.96, 0.76, 0.46), 28, 16)
 
     objs = [
         finalize_object("OppBumper", bm_bmp, mat_bmp, smooth=True, edge_split_deg=44.0, auto_uv_scale=2.5),
