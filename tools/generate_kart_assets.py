@@ -1,6 +1,6 @@
 """
 Headless Blender generator for Indoor Karting POV (.glb assets).
-Compatible with Blender 3.6, 4.x, and 5.x.
+Compatible with Blender 3.6, 4.x, and 5.x (verified for Blender 5.3.1).
 Exports optimal-polygon smooth circular meshes into ./models/.
 Coordinate convention (Blender -> glTF/Godot with export_yup=True):
 Blender +X -> Godot +X (Right)
@@ -23,6 +23,7 @@ for mat in list(bpy.data.materials):
 bpy.data.materials.remove(mat, do_unlink=True)
 def make_mat(name, color, metallic=0.0, roughness=0.5, emission=None, emission_strength=0.0):
 mat = bpy.data.materials.new(name=name)
+if getattr(mat, "node_tree", None) is None:
 mat.use_nodes = True
 bsdf = None
 for node in mat.node_tree.nodes:
@@ -57,6 +58,14 @@ if smooth and edge_split_deg > 0.0:
 mod = obj.modifiers.new(name="EdgeSplit", type="EDGE_SPLIT")
 mod.split_angle = math.radians(edge_split_deg)
 return obj
+def apply_all_modifiers(obj):
+if not obj.modifiers:
+return
+bpy.ops.object.select_all(action="DESELECT")
+obj.select_set(True)
+bpy.context.view_layer.objects.active = obj
+for mod in list(obj.modifiers):
+bpy.ops.object.modifier_apply(modifier=mod.name)
 def export_selected_glb(filename, objects):
 bpy.ops.object.select_all(action="DESELECT")
 for obj in objects:
@@ -74,6 +83,8 @@ export_materials="EXPORT",
 tris = sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in objects if o.type == "MESH")
 print(f"[ASSETS] Exported {filename} ({tris} base tris, {len(objects)} objs)")
 def join_objects(objects, target_name):
+for obj in objects:
+apply_all_modifiers(obj)
 bpy.ops.object.select_all(action="DESELECT")
 for obj in objects:
 obj.select_set(True)
@@ -107,7 +118,11 @@ if cap:
 bm.faces.new(list(reversed(ring0)))
 bm.faces.new(ring1)
 def add_rounded_box(bm, center, size, bevel_width=0.008, bevel_segs=2):
-geom = bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation(center) @ Matrix.Diagonal((size[0], size[1], size[2], 1.0)))
+geom = bmesh.ops.create_cube(
+bm,
+size=1.0,
+matrix=Matrix.Translation(center) @ Matrix.Diagonal((size[0], size[1], size[2], 1.0)),
+)
 verts = geom["verts"]
 edges = list({e for v in verts for e in v.link_edges})
 if bevel_width > 0.0:
@@ -128,8 +143,14 @@ mat_yellow = make_mat("WheelYellow", (0.98, 0.80, 0.08), metallic=0.05, roughnes
 mat_alu = make_mat("WheelAlu", (0.72, 0.75, 0.79), metallic=0.90, roughness=0.28)
 mat_dash = make_mat("DashBody", (0.07, 0.075, 0.09), metallic=0.15, roughness=0.42)
 mat_red = make_mat("BtnRed", (0.85, 0.12, 0.12), metallic=0.1, roughness=0.38)
-mat_screen = make_mat("DashScreen", (0.06, 0.62, 0.92), metallic=0.0, roughness=0.18, emission=(0.12, 0.78, 1.0), emission_strength=2.2)
-# 1. Rim path (flat top & bottom motorsport profile in X-Z plane, facing -Y in Blender / +Z in Godot)
+mat_screen = make_mat(
+"DashScreen",
+(0.06, 0.62, 0.92),
+metallic=0.0,
+roughness=0.18,
+emission=(0.12, 0.78, 1.0),
+emission_strength=2.2,
+)
 major_segs = 64
 minor_segs = 20
 rx = 0.165
@@ -138,15 +159,12 @@ tube_r = 0.0175
 def rim_point(theta):
 x = rx * math.cos(theta)
 z = rz * math.sin(theta)
-# Smooth flat top (z -> +0.132) and flat bottom (z -> -0.128)
 if z > 0.112:
 z = 0.112 + (z - 0.112) * 0.38
 elif z < -0.108:
 z = -0.108 + (z + 0.108) * 0.38
-# Slight ergonomic thumb bulge at 9/3 o'clock
 return Vector((x, 0.0, z))
 def tube_radius_at(theta):
-# Slightly thicker ergonomic grips near 0 and pi
 grip_boost = 0.0028 * (math.cos(theta)  4)
 return tube_r + grip_boost
 centers = [rim_point(2.0 * math.pi * i / major_segs) for i in range(major_segs)]
@@ -165,11 +183,9 @@ r = tube_radius_at(theta)
 ring = []
 for j in range(minor_segs):
 phi = 2.0 * math.pi * j / minor_segs
-# Slight oval cross-section for nicer hand grip
 pt = c + binorm * (math.cos(phi) * r * 0.96) + normal_y * (math.sin(phi) * r * 1.08)
 ring.append(pt)
 rings_rim.append(ring)
-# Assign faces either to black grip or yellow marker strips (top 12-o'clock + side grip accents)
 def is_yellow_seg(i):
 theta = (2.0 * math.pi * i / major_segs) % (2.0 * math.pi)
 deg = math.degrees(theta)
@@ -190,35 +206,26 @@ v1 = [target_bm.verts.new(p) for p in r1]
 for j in range(minor_segs):
 nj = (j + 1) % minor_segs
 target_bm.faces.new((v0[j], v1[j], v1[nj], v0[nj]))
-# 2. Aluminum spokes & central hub boss
 bm_alu = bmesh.new()
-# Left spoke, right spoke, bottom twin spokes
 add_rounded_box(bm_alu, Vector((-0.092, 0.008, -0.012)), (0.125, 0.009, 0.028), 0.002, 2)
 add_rounded_box(bm_alu, Vector((0.092, 0.008, -0.012)), (0.125, 0.009, 0.028), 0.002, 2)
 add_tube_between(bm_alu, Vector((-0.032, 0.008, -0.024)), Vector((-0.055, 0.008, -0.118)), 0.011, 0.010, 12)
 add_tube_between(bm_alu, Vector((0.032, 0.008, -0.024)), Vector((0.055, 0.008, -0.118)), 0.011, 0.010, 12)
-# Center boss cylinder along Y
 add_tube_between(bm_alu, Vector((0.0, -0.004, -0.012)), Vector((0.0, 0.055, -0.012)), 0.038, 0.032, 28)
-# Six perimeter bolts on hub ring (facing driver -Y)
 for k in range(6):
 a = k * math.pi / 3.0
 bx, bz = 0.027 * math.cos(a), -0.012 + 0.027 * math.sin(a)
 add_tube_between(bm_alu, Vector((bx, -0.010, bz)), Vector((bx, -0.002, bz)), 0.0038, 0.0038, 10)
-# 3. MyChron-style digital dash housing mounted on wheel face
 bm_dash = bmesh.new()
-# Body sits facing -Y (in Godot: +Z toward driver)
 add_rounded_box(bm_dash, Vector((0.0, -0.020, 0.034)), (0.146, 0.024, 0.088), 0.006, 2)
-# Raised bezel frame sides around recessed screen
 add_rounded_box(bm_dash, Vector((0.0, -0.033, 0.072)), (0.142, 0.006, 0.012), 0.002, 1)
 add_rounded_box(bm_dash, Vector((0.0, -0.033, -0.005)), (0.142, 0.006, 0.010), 0.002, 1)
 add_rounded_box(bm_dash, Vector((-0.065, -0.033, 0.034)), (0.012, 0.006, 0.082), 0.002, 1)
 add_rounded_box(bm_dash, Vector((0.065, -0.033, 0.034)), (0.012, 0.006, 0.082), 0.002, 1)
 bm_red = bmesh.new()
-# Two small tactile dash buttons
 add_tube_between(bm_red, Vector((-0.056, -0.038, 0.008)), Vector((-0.056, -0.030, 0.008)), 0.0055, 0.0055, 14)
 add_tube_between(bm_red, Vector((0.056, -0.038, 0.008)), Vector((0.056, -0.030, 0.008)), 0.0055, 0.0055, 14)
 bm_scr = bmesh.new()
-# Backlit screen quad right inside the bezel at y = -0.0335 (Godot z = +0.0335)
 v0 = bm_scr.verts.new(Vector((-0.059, -0.0335, 0.000)))
 v1 = bm_scr.verts.new(Vector((0.059, -0.0335, 0.000)))
 v2 = bm_scr.verts.new(Vector((0.059, -0.0335, 0.066)))
@@ -240,22 +247,15 @@ clear_scene()
 mat_white = make_mat("GloveWhite", (0.93, 0.94, 0.96), metallic=0.0, roughness=0.58)
 mat_black = make_mat("GloveBlack", (0.07, 0.08, 0.10), metallic=0.0, roughness=0.68)
 mat_red = make_mat("GloveAccent", (0.86, 0.14, 0.14), metallic=0.0, roughness=0.48)
-# Origin (0,0,0) = wheel rim grip center. +Y = back toward driver, -Y = front, +Z = up, X*side_sign = outward
-s = side_sign  # -1 for left hand, +1 for right hand
+s = side_sign
 bm_w = bmesh.new()
 bm_b = bmesh.new()
 bm_r = bmesh.new()
-# Palm resting behind rim (+Y) wrapping outward slightly
 add_rounded_box(bm_w, Vector((s * 0.012, 0.036, -0.002)), (0.038, 0.058, 0.084), 0.012, 2)
-# Wrist cuff extending back toward driver's racing suit sleeve
 add_tube_between(bm_w, Vector((s * 0.014, 0.048, -0.006)), Vector((s * 0.022, 0.125, -0.018)), 0.035, 0.038, 20)
-# Black Velcro wrist strap
 add_tube_between(bm_b, Vector((s * 0.017, 0.082, -0.011)), Vector((s * 0.019, 0.102, -0.014)), 0.0385, 0.039, 20)
-# Black armored palm pad (inside contact facing rim)
 add_rounded_box(bm_b, Vector((-s * 0.006, 0.014, -0.002)), (0.016, 0.026, 0.072), 0.006, 2)
-# Red knuckle protector ridge on back of hand
 add_rounded_box(bm_r, Vector((s * 0.028, 0.018, 0.002)), (0.012, 0.028, 0.068), 0.004, 2)
-# 4 curved fingers wrapping cleanly around the rim (-Y front side)
 finger_zs = [0.028, 0.009, -0.010, -0.028]
 finger_rads = [0.0095, 0.0100, 0.0094, 0.0082]
 for fz, fr in zip(finger_zs, finger_rads):
@@ -264,7 +264,6 @@ p_top = Vector((s * 0.002, -0.024, fz))
 p_tip = Vector((-s * 0.022, -0.014, fz - 0.002))
 add_tube_between(bm_w, p_knuckle, p_top, fr, fr * 0.94, 14)
 add_tube_between(bm_b, p_top, p_tip, fr * 0.92, fr * 0.80, 14)
-# Thumb curving upward & inward around the inner top edge of the rim
 t0 = Vector((s * 0.004, 0.026, 0.032))
 t1 = Vector((-s * 0.016, 0.008, 0.044))
 t2 = Vector((-s * 0.028, -0.006, 0.032))
@@ -284,8 +283,7 @@ mat_tire = make_mat("SlickRubber", (0.055, 0.058, 0.064), metallic=0.0, roughnes
 mat_rim = make_mat("MagRim", (0.14, 0.15, 0.18), metallic=0.82, roughness=0.30)
 mat_lip = make_mat("RimLip", (0.78, 0.80, 0.84), metallic=0.92, roughness=0.20)
 mat_accent = make_mat("RimStripe", (0.95, 0.78, 0.10), metallic=0.1, roughness=0.38)
-segs = 48  # Silky smooth circle!
-# Lathe profile around X axis: list of (x, radius)
+segs = 48
 tire_profile = [
 (-0.062, 0.072),
 (-0.066, 0.092),
@@ -325,8 +323,7 @@ lip_profile = [
 (-0.052, 0.068),
 ]
 lathe_profile(bm_lip, lip_profile, segs)
-lip_profile_r = [( -x, r ) for (x, r) in reversed(lip_profile)]
-lathe_profile(bm_lip, lip_profile_r, segs)
+lathe_profile(bm_lip, [(-x, r) for (x, r) in reversed(lip_profile)], segs)
 bm_accent = bmesh.new()
 stripe_prof = [(-0.0655, 0.104), (-0.0665, 0.109), (-0.0645, 0.109), (-0.0635, 0.104)]
 lathe_profile(bm_accent, stripe_prof, segs)
@@ -340,15 +337,18 @@ add_tube_between(
 bm_rim,
 Vector((-0.014, dy * 0.020, dz * 0.020)),
 Vector((-0.026, dy * 0.069, dz * 0.069)),
-0.0095, 0.008, 12,
+0.0095,
+0.008,
+12,
 )
 add_tube_between(
 bm_rim,
 Vector((0.014, dy * 0.020, dz * 0.020)),
 Vector((0.026, dy * 0.069, dz * 0.069)),
-0.0095, 0.008, 12,
+0.0095,
+0.008,
+12,
 )
-# Center lock nut
 add_tube_between(bm_lip, Vector((-0.045, 0.0, 0.0)), Vector((0.045, 0.0, 0.0)), 0.014, 0.014, 6)
 objs = [
 finalize_object("Tire", bm_tire, mat_tire, smooth=True, edge_split_deg=55.0),
@@ -359,7 +359,7 @@ finalize_object("Stripe", bm_accent, mat_accent, smooth=True, edge_split_deg=60.
 joined = join_objects(objs, "KartWheel")
 export_selected_glb("kart_wheel.glb", [joined])
 def build_kart_chassis():
-"""Front kart cockpit geometry visible from POV: floor tray, red frame rails, nose cone, Nassau panel, steering column."""
+"""Front kart cockpit geometry visible from POV."""
 clear_scene()
 mat_red = make_mat("KartRed", (0.84, 0.11, 0.12), metallic=0.25, roughness=0.28)
 mat_dark = make_mat("KartFrame", (0.09, 0.10, 0.12), metallic=0.45, roughness=0.42)
@@ -369,32 +369,21 @@ bm_red = bmesh.new()
 bm_dark = bmesh.new()
 bm_white = bmesh.new()
 bm_steel = bmesh.new()
-# Note: Blender +Y = Godot -Z (FORWARD!)
-# Floor pan & lower tray
 add_rounded_box(bm_dark, Vector((0.0, 0.40, 0.08)), (0.62, 1.05, 0.028), 0.008, 2)
-# Red tubular side frame rails visible in peripheral vision
 add_tube_between(bm_red, Vector((-0.31, -0.10, 0.13)), Vector((-0.26, 0.78, 0.13)), 0.020, 0.020, 14)
 add_tube_between(bm_red, Vector((0.31, -0.10, 0.13)), Vector((0.26, 0.78, 0.13)), 0.020, 0.020, 14)
-# Front bumper bar
 add_tube_between(bm_red, Vector((-0.44, 0.94, 0.14)), Vector((0.44, 0.94, 0.14)), 0.032, 0.032, 16)
 add_tube_between(bm_red, Vector((-0.44, 0.94, 0.14)), Vector((-0.28, 0.78, 0.13)), 0.028, 0.022, 14)
 add_tube_between(bm_red, Vector((0.44, 0.94, 0.14)), Vector((0.28, 0.78, 0.13)), 0.028, 0.022, 14)
-# Sloped aerodynamic Nassau fairing (right behind steering wheel!)
-# Front fairing wedge
 add_rounded_box(bm_red, Vector((0.0, 0.62, 0.30)), (0.34, 0.34, 0.16), 0.035, 3)
-# White race number plate inset on nose top
 add_rounded_box(bm_white, Vector((0.0, 0.60, 0.382)), (0.21, 0.18, 0.014), 0.005, 1)
-# Wide front red nose wing / bumper shell
 add_rounded_box(bm_red, Vector((0.0, 0.88, 0.18)), (0.64, 0.20, 0.13), 0.035, 2)
-# Side pods (left & right fairing edges)
 add_rounded_box(bm_red, Vector((-0.48, 0.05, 0.19)), (0.18, 0.72, 0.18), 0.032, 2)
 add_rounded_box(bm_red, Vector((0.48, 0.05, 0.19)), (0.18, 0.72, 0.18), 0.032, 2)
-# Steering column shaft + front axle tie rods + kingpin mounts
 add_tube_between(bm_steel, Vector((0.0, 0.34, 0.50)), Vector((0.0, 0.68, 0.16)), 0.014, 0.014, 16)
 add_tube_between(bm_dark, Vector((-0.42, 0.68, 0.135)), Vector((0.42, 0.68, 0.135)), 0.018, 0.018, 16)
 add_tube_between(bm_steel, Vector((-0.38, 0.63, 0.155)), Vector((0.0, 0.66, 0.165)), 0.007, 0.007, 10)
 add_tube_between(bm_steel, Vector((0.38, 0.63, 0.155)), Vector((0.0, 0.66, 0.165)), 0.007, 0.007, 10)
-# Brake & gas pedal bars visible far ahead of feet area
 add_rounded_box(bm_steel, Vector((-0.14, 0.76, 0.18)), (0.045, 0.012, 0.095), 0.003, 1)
 add_rounded_box(bm_steel, Vector((0.14, 0.76, 0.18)), (0.045, 0.012, 0.095), 0.003, 1)
 objs = [
@@ -435,27 +424,26 @@ bm.faces.new((rings[i][j], rings[ni][j], rings[ni][nj], rings[i][nj]))
 obj = finalize_object("TireBarrierStack", bm, mat_rubber, smooth=True, edge_split_deg=65.0)
 export_selected_glb("tire_barrier.glb", [obj])
 def build_track_barrel():
-"""Iconic bright lime-green safety drum with 3 embossed horizontal ribs (from the video!)."""
+"""Iconic bright lime-green safety drum with 3 embossed horizontal ribs."""
 clear_scene()
 mat_lime = make_mat("LimeBarrel", (0.48, 0.88, 0.12), metallic=0.05, roughness=0.38)
 bm = bmesh.new()
 segs = 36
-# Lathe profile around Z axis: (radius, z)
 profile = [
 (0.0, 0.0),
 (0.28, 0.0),
 (0.285, 0.04),
 (0.28, 0.25),
-(0.305, 0.275),  # Lower rib
+(0.305, 0.275),
 (0.28, 0.30),
 (0.28, 0.44),
-(0.305, 0.465),  # Middle rib
+(0.305, 0.465),
 (0.28, 0.49),
 (0.28, 0.63),
-(0.305, 0.655),  # Upper rib
+(0.305, 0.655),
 (0.28, 0.68),
 (0.285, 0.85),
-(0.30, 0.875),   # Top rim lip
+(0.30, 0.875),
 (0.27, 0.88),
 (0.26, 0.85),
 (0.0, 0.85),
