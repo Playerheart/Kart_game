@@ -23,6 +23,8 @@ const GRIP_OFFSET_L := Vector3(-0.165, 0.005, 0.008)
 const GRIP_OFFSET_R := Vector3(0.165, 0.005, 0.008)
 const WRIST_MARKER_L := Vector3(-0.020, -0.008, 0.122)
 const WRIST_MARKER_R := Vector3(0.020, -0.008, 0.122)
+# Небольшой нахлёст предплечья внутрь манжеты перчатки, чтобы исключить щель/разрыв текстуры
+const WRIST_TUCK_DEPTH: float = 0.022
 
 const GAS_HINGE := Vector3(0.165, 0.085, -0.845)
 const BRAKE_HINGE := Vector3(-0.165, 0.085, -0.845)
@@ -491,7 +493,6 @@ func _place_limb_segment(seg: Node3D, a: Vector3, b: Vector3, pole_up: Vector3, 
 	var forward_dir: Vector3 = diff / length
 	var z_axis: Vector3 = -forward_dir
 
-	# Стабильная ось без скручивания: проецируем опорный вектор на плоскость, перпендикулярную z_axis
 	var ref_up: Vector3 = pole_up - z_axis * pole_up.dot(z_axis)
 	if ref_up.length_squared() < 0.0025:
 		ref_up = Vector3.FORWARD - z_axis * Vector3.FORWARD.dot(z_axis)
@@ -543,30 +544,54 @@ func _update_driver_ik() -> void:
 		_driver_torso.rotation.z = clampf(lateral_g * 0.045, -0.06, 0.06)
 
 	var col_xform: Transform3D = _wheel_mount.transform * _steering_wheel.transform
-	var l_wrist: Vector3 = col_xform * (GRIP_OFFSET_L + WRIST_MARKER_L)
-	var r_wrist: Vector3 = col_xform * (GRIP_OFFSET_R + WRIST_MARKER_R)
+	var l_wrist_raw: Vector3 = col_xform * (GRIP_OFFSET_L + WRIST_MARKER_L)
+	var r_wrist_raw: Vector3 = col_xform * (GRIP_OFFSET_R + WRIST_MARKER_R)
 
-	# Мягкий вынос плеч без провала за корпус при сильном повороте руля
-	var reach_l: float = clampf(-l_wrist.z - 0.16, 0.0, 0.065)
-	var reach_r: float = clampf(-r_wrist.z - 0.16, 0.0, 0.065)
+	# Мягкий вынос плеч при повороте руля
+	var reach_l: float = clampf(-l_wrist_raw.z - 0.16, 0.0, 0.065)
+	var reach_r: float = clampf(-r_wrist_raw.z - 0.16, 0.0, 0.065)
 	var l_shoulder: Vector3 = Vector3(-0.215 + sway_x, 0.475, 0.125 + sway_z - reach_l * 0.45)
 	var r_shoulder: Vector3 = Vector3(0.215 + sway_x, 0.475, 0.125 + sway_z - reach_r * 0.45)
 
-	# Динамический полюс локтя: держит локти вниз-наружу и не даёт им «выворачиваться» при вывороте
-	var l_pole := Vector3(-0.72 + clampf(l_wrist.x * 0.4, -0.25, 0.15), -0.68, 0.28 + clampf(l_wrist.z * 0.3, -0.15, 0.15))
-	var r_pole := Vector3(0.72 + clampf(r_wrist.x * 0.4, -0.15, 0.25), -0.68, 0.28 + clampf(r_wrist.z * 0.3, -0.15, 0.15))
+	# Биомеханика по 3 фото: при подъёме кисти на верхнюю дугу (~12 часов)
+	# локоть отводится наружу и слегка приподнимается, сохраняя плавный переход к запястью
+	var l_high: float = clampf((l_wrist_raw.y - 0.43) * 3.5, 0.0, 1.0)
+	var r_high: float = clampf((r_wrist_raw.y - 0.43) * 3.5, 0.0, 1.0)
+	var l_pole := Vector3(
+		-0.76 - l_high * 0.18 + clampf(l_wrist_raw.x * 0.35, -0.20, 0.12),
+		-0.64 + l_high * 0.36,
+		0.26 + clampf(l_wrist_raw.z * 0.25, -0.12, 0.12)
+	)
+	var r_pole := Vector3(
+		0.76 + r_high * 0.18 + clampf(r_wrist_raw.x * 0.35, -0.12, 0.20),
+		-0.64 + r_high * 0.36,
+		0.26 + clampf(r_wrist_raw.z * 0.25, -0.12, 0.12)
+	)
 
-	var l_elbow_target: Vector3 = _solve_two_bone_ik(l_shoulder, l_wrist, UPPER_ARM_LEN, FOREARM_LEN, l_pole)
-	var r_elbow_target: Vector3 = _solve_two_bone_ik(r_shoulder, r_wrist, UPPER_ARM_LEN, FOREARM_LEN, r_pole)
+	var l_elbow_target: Vector3 = _solve_two_bone_ik(l_shoulder, l_wrist_raw, UPPER_ARM_LEN, FOREARM_LEN, l_pole)
+	var r_elbow_target: Vector3 = _solve_two_bone_ik(r_shoulder, r_wrist_raw, UPPER_ARM_LEN, FOREARM_LEN, r_pole)
 
 	var elbow_alpha: float = clampf(get_physics_process_delta_time() * 24.0, 0.0, 1.0)
 	_l_elbow_smooth = _l_elbow_smooth.lerp(l_elbow_target, elbow_alpha)
 	_r_elbow_smooth = _r_elbow_smooth.lerp(r_elbow_target, elbow_alpha)
 
-	_place_limb_segment(_l_upper_arm, l_shoulder, _l_elbow_smooth, Vector3.UP, UPPER_ARM_LEN)
-	_place_limb_segment(_l_forearm, _l_elbow_smooth, l_wrist, Vector3.UP, FOREARM_LEN)
-	_place_limb_segment(_r_upper_arm, r_shoulder, _r_elbow_smooth, Vector3.UP, UPPER_ARM_LEN)
-	_place_limb_segment(_r_forearm, _r_elbow_smooth, r_wrist, Vector3.UP, FOREARM_LEN)
+	# Распределяем пронацию/супинацию предплечья по ориентации руля (как жёлтый скотч на фото)
+	var wheel_up: Vector3 = col_xform.basis.y.normalized()
+	var l_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, 0.62).normalized()
+	var r_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, 0.62).normalized()
+	var l_upper_up: Vector3 = Vector3.UP.lerp(l_forearm_up, 0.30).normalized()
+	var r_upper_up: Vector3 = Vector3.UP.lerp(r_forearm_up, 0.30).normalized()
+
+	# Небольшой заход конца предплечья внутрь манжеты перчатки (исключает щель и разрыв)
+	var l_dir_to_wrist: Vector3 = (l_wrist_raw - _l_elbow_smooth).normalized()
+	var r_dir_to_wrist: Vector3 = (r_wrist_raw - _r_elbow_smooth).normalized()
+	var l_wrist_end: Vector3 = l_wrist_raw + l_dir_to_wrist * WRIST_TUCK_DEPTH
+	var r_wrist_end: Vector3 = r_wrist_raw + r_dir_to_wrist * WRIST_TUCK_DEPTH
+
+	_place_limb_segment(_l_upper_arm, l_shoulder, _l_elbow_smooth, l_upper_up, UPPER_ARM_LEN)
+	_place_limb_segment(_l_forearm, _l_elbow_smooth, l_wrist_end, l_forearm_up, FOREARM_LEN)
+	_place_limb_segment(_r_upper_arm, r_shoulder, _r_elbow_smooth, r_upper_up, UPPER_ARM_LEN)
+	_place_limb_segment(_r_forearm, _r_elbow_smooth, r_wrist_end, r_forearm_up, FOREARM_LEN)
 
 	if _gas_pedal != null:
 		_gas_pedal.rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESS_DEG, _throttle_smooth))
