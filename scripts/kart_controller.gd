@@ -179,7 +179,6 @@ func _build_collider() -> void:
 	var shp := BoxShape3D.new()
 	shp.size = Vector3(1.32, 0.56, 1.84)
 	col.shape = shp
-	# Низ коллайдера на -0.012: на полу y=0.0 карт стоит ровно на асфальте (y=0.012)
 	col.position = Vector3(0.0, 0.268, -0.11)
 	add_child(col)
 
@@ -206,7 +205,6 @@ func _build_under_kart_shadow() -> void:
 	qm.material = smat
 	var sh := MeshInstance3D.new()
 	sh.mesh = qm
-	# Локальный y=0.018 => мировой y=0.030 (выше асфальта 0.012 и полосы старт/финиш 0.025)
 	sh.position = Vector3(0.0, 0.018, -0.11)
 	sh.rotation.x = -PI * 0.5
 	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -337,7 +335,6 @@ func _build_cockpit_from_blender() -> void:
 	if chassis != null:
 		add_child(chassis)
 
-	# Передние поворотные узлы на реальных осях шкворней
 	_front_pivot_l = Node3D.new()
 	_front_pivot_l.position = KINGPIN_L
 	add_child(_front_pivot_l)
@@ -370,7 +367,6 @@ func _build_cockpit_from_blender() -> void:
 	if wr_f != null:
 		_front_spin_r.add_child(wr_f)
 
-	# Задняя ось (жёстко связана: при блокировке тормоза встают оба колеса)
 	_rear_spin_l = Node3D.new()
 	_rear_spin_l.position = REAR_WHEEL_POS_L
 	add_child(_rear_spin_l)
@@ -385,7 +381,6 @@ func _build_cockpit_from_blender() -> void:
 	if wr_r != null:
 		_rear_spin_r.add_child(wr_r)
 
-	# Рулевая колонка + руль + перчатки (единый вращающийся узел под углом -40.732 deg)
 	_wheel_mount = Node3D.new()
 	_wheel_mount.position = STEER_COL_TOP
 	_wheel_mount.rotation.x = STEER_COL_PITCH_RAD
@@ -416,7 +411,6 @@ func _build_cockpit_from_blender() -> void:
 	if rg != null:
 		right_grip.add_child(rg)
 
-	# Рулевые тяги (обновляются каждый кадр между сошкой и поворотными кулаками)
 	_tie_rod_l = _load_glb("res://models/tie_rod.glb")
 	if _tie_rod_l != null:
 		add_child(_tie_rod_l)
@@ -424,7 +418,6 @@ func _build_cockpit_from_blender() -> void:
 	if _tie_rod_r != null:
 		add_child(_tie_rod_r)
 
-	# Подвижные педали
 	_gas_pedal = Node3D.new()
 	_gas_pedal.position = GAS_HINGE
 	_gas_pedal.rotation.x = deg_to_rad(PEDAL_REST_DEG)
@@ -535,45 +528,29 @@ func _update_driver_ik() -> void:
 	if _wheel_mount == null or _steering_wheel == null:
 		return
 
-	# Смещение и наклон корпуса наружу от поперечных и продольных перегрузок
 	var sway_x: float = clampf(-lateral_g * 0.014, -0.018, 0.018)
 	var sway_z: float = clampf(-longitudinal_g * 0.018, -0.016, 0.018)
 	if _driver_torso != null:
 		_driver_torso.position = Vector3(sway_x, 0.0, sway_z)
 		_driver_torso.rotation.z = clampf(lateral_g * 0.045, -0.06, 0.06)
 
-	# --- Руки (2-bone IK к запястьям на ободе руля) ---
 	var col_xform: Transform3D = _wheel_mount.transform * _steering_wheel.transform
 	var l_wrist: Vector3 = col_xform * (GRIP_OFFSET_L + WRIST_MARKER_L)
 	var r_wrist: Vector3 = col_xform * (GRIP_OFFSET_R + WRIST_MARKER_R)
 
-	# Плечи слегка тянутся за верхними точками руля при сильном вывороте
 	var reach_l: float = clampf(-l_wrist.z - 0.16, 0.0, 0.09)
 	var reach_r: float = clampf(-r_wrist.z - 0.16, 0.0, 0.09)
 	var l_shoulder: Vector3 = Vector3(-0.215 + sway_x, 0.475, 0.125 + sway_z - reach_l * 0.55)
 	var r_shoulder: Vector3 = Vector3(0.215 + sway_x, 0.475, 0.125 + sway_z - reach_r * 0.55)
 
-	var l_elbow: Vector3 = _solve_two_bone_ik(
-		l_shoulder,
-		l_wrist,
-		UPPER_ARM_LEN,
-		FOREARM_LEN,
-		Vector3(-0.85, -0.50, 0.24)
-	)
-	var r_elbow: Vector3 = _solve_two_bone_ik(
-		r_shoulder,
-		r_wrist,
-		UPPER_ARM_LEN,
-		FOREARM_LEN,
-		Vector3(0.85, -0.50, 0.24)
-	)
+	var l_elbow: Vector3 = _solve_two_bone_ik(l_shoulder, l_wrist, UPPER_ARM_LEN, FOREARM_LEN, Vector3(-0.85, -0.50, 0.24))
+	var r_elbow: Vector3 = _solve_two_bone_ik(r_shoulder, r_wrist, UPPER_ARM_LEN, FOREARM_LEN, Vector3(0.85, -0.50, 0.24))
 
 	_place_limb_segment(_l_upper_arm, l_shoulder, l_elbow, Vector3.UP, UPPER_ARM_LEN)
 	_place_limb_segment(_l_forearm, l_elbow, l_wrist, Vector3.UP, FOREARM_LEN)
 	_place_limb_segment(_r_upper_arm, r_shoulder, r_elbow, Vector3.UP, UPPER_ARM_LEN)
 	_place_limb_segment(_r_forearm, r_elbow, r_wrist, Vector3.UP, FOREARM_LEN)
 
-	# --- Ноги и педали (2-bone IK) ---
 	if _gas_pedal != null:
 		_gas_pedal.rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESS_DEG, _throttle_smooth))
 	if _brake_pedal != null:
@@ -585,20 +562,8 @@ func _update_driver_ik() -> void:
 	var l_ankle: Vector3 = _place_foot_on_pedal(_l_foot, _brake_pedal, BRAKE_CONTACT_LOCAL, _brake_smooth, deg_to_rad(6.0))
 	var r_ankle: Vector3 = _place_foot_on_pedal(_r_foot, _gas_pedal, GAS_CONTACT_LOCAL, _throttle_smooth, deg_to_rad(-6.0))
 
-	var l_knee: Vector3 = _solve_two_bone_ik(
-		l_hip,
-		l_ankle,
-		THIGH_LEN,
-		SHIN_LEN,
-		Vector3(-0.28, 0.96, 0.08)
-	)
-	var r_knee: Vector3 = _solve_two_bone_ik(
-		r_hip,
-		r_ankle,
-		THIGH_LEN,
-		SHIN_LEN,
-		Vector3(0.28, 0.96, 0.08)
-	)
+	var l_knee: Vector3 = _solve_two_bone_ik(l_hip, l_ankle, THIGH_LEN, SHIN_LEN, Vector3(-0.28, 0.96, 0.08))
+	var r_knee: Vector3 = _solve_two_bone_ik(r_hip, r_ankle, THIGH_LEN, SHIN_LEN, Vector3(0.28, 0.96, 0.08))
 
 	_place_limb_segment(_l_thigh, l_hip, l_knee, Vector3.UP, THIGH_LEN)
 	_place_limb_segment(_l_shin, l_knee, l_ankle, Vector3.UP, SHIN_LEN)
@@ -852,7 +817,6 @@ func _read_inputs(delta: float) -> void:
 
 
 func _gx270_torque_curve(rpm: float) -> float:
-	# Кривая крутящего момента Honda GX270 (пик 19.1 Н·м @ 2500 об/мин, 6.3 кВт @ 3600 об/мин, отсечка 3850)
 	if rpm <= 2500.0:
 		var t_low: float = clampf((rpm - engine_idle_rpm) / maxf(1.0, 2500.0 - engine_idle_rpm), 0.0, 1.0)
 		return engine_peak_torque_nm * lerpf(0.76, 1.0, t_low)
@@ -877,7 +841,6 @@ func _apply_physics(delta: float) -> void:
 	var forward_vel: float = world_h_vel.dot(prev_fwd_dir)
 	var side_vel: float = world_h_vel.dot(prev_right_dir)
 
-	# Перенос веса между осями (положительный при торможении -> разгрузка задней оси)
 	var long_accel_est: float = clampf(longitudinal_g * _gravity, -7.5, 7.5)
 	var weight_transfer_n: float = mass_safe * (-long_accel_est) * cg_height_m / maxf(0.4, wheelbase_m)
 	var rear_load_n: float = clampf(
@@ -887,13 +850,11 @@ func _apply_physics(delta: float) -> void:
 	)
 	var front_load_ratio: float = clampf(1.0 - (rear_load_n / (mass_safe * _gravity)), 0.26, 0.72)
 
-	# Обороты и центробежное сцепление (при блокировке задней оси колесо останавливается)
 	var final_ratio: float = 3.11
 	var wheel_rpm: float = 0.0 if _rear_locked else (absf(forward_vel) / (TAU * REAR_WHEEL_RADIUS) * 60.0)
 	var driven_rpm: float = wheel_rpm * final_ratio
-	# Анти-газ/тормоз (характерно для прокатного Sodi RT10 при сильном нажатии тормоза)
 	var eff_throttle: float = _throttle_smooth
-	if _brake_smooth > 0.25:
+	if _brake_smooth > 0.25 and forward_vel > -0.15:
 		eff_throttle *= clampf(1.0 - (_brake_smooth - 0.25) * 1.4, 0.0, 1.0)
 
 	var target_rpm: float = maxf(engine_idle_rpm, driven_rpm)
@@ -902,14 +863,20 @@ func _apply_physics(delta: float) -> void:
 	_engine_rpm = lerpf(_engine_rpm, clampf(target_rpm, engine_idle_rpm, engine_max_rpm + 90.0), clampf(delta * 8.5, 0.0, 1.0))
 	_clutch_lock = clampf((_engine_rpm - clutch_engage_rpm) / maxf(1.0, clutch_lock_rpm - clutch_engage_rpm), 0.0, 1.0)
 
-	# Тяга двигателя
-	if eff_throttle > 0.01 and forward_vel >= -0.4:
+	# Тяга двигателя вперёд + активное гашение отката / заднего хода при нажатии ГАЗ
+	if eff_throttle > 0.01:
 		var eng_tq: float = _gx270_torque_curve(_engine_rpm)
 		var wheel_force: float = (eng_tq * final_ratio / REAR_WHEEL_RADIUS) * eff_throttle * lerpf(0.55, 1.0, _clutch_lock) * drivetrain_boost
 		var gov_fade: float = clampf(1.0 - pow(clampf(forward_vel / maxf(1.0, max_speed), 0.0, 1.0), 4.0), 0.0, 1.0)
-		forward_vel += (wheel_force * gov_fade / mass_safe) * delta
+		var thrust_accel: float = (wheel_force * gov_fade / mass_safe) * delta
+		if forward_vel < -0.05:
+			# Быстро гасим задний ход/откат и даём сцеплению подхватить тягу вперёд
+			var rollback_catch_accel: float = maxf(thrust_accel * 1.65, 11.5 * eff_throttle * delta)
+			forward_vel = minf(forward_vel + rollback_catch_accel, 0.35)
+		else:
+			forward_vel += thrust_accel
 
-	# Задний гидравлический дисковый тормоз + блокировка задней оси
+	# Задний гидравлический дисковый тормоз, анти-откат и реверс
 	_rear_locked = false
 	if _brake_smooth > 0.01:
 		if forward_vel > 0.35:
@@ -919,15 +886,18 @@ func _apply_physics(delta: float) -> void:
 				_rear_locked = true
 			var applied_brake_n: float = minf(req_brake_n, max_rear_brake_n)
 			if _rear_locked:
-				applied_brake_n *= 0.84 # Скользящий слик тормозит хуже грани блокировки
+				applied_brake_n *= 0.84
 			forward_vel -= (applied_brake_n / mass_safe) * delta
 			if forward_vel < 0.0:
 				forward_vel = 0.0
+		elif forward_vel < -0.15:
+			# Тормоз гасит движение назад быстрее, чем пассивный накат
+			forward_vel = move_toward(forward_vel, 0.0, 9.5 * _brake_smooth * delta)
 		elif throttle_input <= 0.05:
-			# Медленный откат / задний ход (чтобы не застрять носом в стене)
+			# Медленный контролируемый задний ход только с околонулевой скорости
 			forward_vel = maxf(forward_vel - 2.6 * _brake_smooth * delta, -3.2)
 
-	# Сопротивление качению и аэродинамика (торможения двигателем почти нет — накат свободный)
+	# Сопротивление качению и аэродинамика
 	var roll_n: float = mass_safe * _gravity * rolling_resistance_coeff
 	var engine_drag_n: float = 28.0 * _clutch_lock if eff_throttle <= 0.02 else 0.0
 	var aero_n: float = aero_drag_factor * forward_vel * absf(forward_vel)
@@ -940,7 +910,6 @@ func _apply_physics(delta: float) -> void:
 	elif eff_throttle <= 0.02 and _brake_smooth <= 0.02:
 		forward_vel = 0.0
 
-	# Поворачиваемость: геометрия колёсной базы на малом ходу + предел сцепления сликов на скорости
 	var v_abs: float = absf(forward_vel)
 	var front_bite_mult: float = clampf(lerpf(0.84, 1.24, (front_load_ratio - 0.34) / 0.24), 0.84, 1.24)
 	var speed_factor: float = clampf(v_abs / 2.2, 0.0, 1.0)
@@ -950,13 +919,11 @@ func _apply_physics(delta: float) -> void:
 	var eff_max_yaw: float = minf(steering_speed, minf(geo_max_yaw, grip_max_yaw))
 	var steer_yaw_rate: float = -steer_input * eff_max_yaw * speed_factor * turn_dir
 
-	# Затухание углового импульса после ударов и доворот кормы при блокировке тормоза
 	var impact_damp: float = 5.4 if _grip_loss_timer > 0.0 else 8.8
 	_angular_vel = move_toward(_angular_vel, 0.0, impact_damp * delta)
 	var lock_oversteer: float = -steer_input * 0.55 * clampf(v_abs / 10.0, 0.0, 1.0) if _rear_locked else 0.0
 	rotate_y((steer_yaw_rate + _angular_vel + lock_oversteer) * delta)
 
-	# Перепроецируем скорость на новый базис (инерция сохраняется -> реальный угол увода и снос)
 	var forward_dir: Vector3 = -global_transform.basis.z
 	var right_dir: Vector3 = global_transform.basis.x
 	var post_rot_vel: Vector3 = prev_fwd_dir * forward_vel + prev_right_dir * side_vel
@@ -969,7 +936,6 @@ func _apply_physics(delta: float) -> void:
 	var applied_lat_accel: float = minf(absf(side_before_tire) * lateral_grip, max_lat_accel)
 	var side_vel_new: float = move_toward(side_before_tire, 0.0, applied_lat_accel * delta)
 
-	# Потеря продольной скорости на скольжении (скраб)
 	var fwd_new: float = fwd_after_rot
 	var scrub_loss: float = absf(side_vel_new) * clampf(absf(side_vel_new) * 0.24, 0.0, 2.2)
 	if absf(fwd_new) > 0.2:
@@ -978,7 +944,6 @@ func _apply_physics(delta: float) -> void:
 		fwd_new = 0.0
 		side_vel_new = 0.0
 
-	# Перегрузки для камеры, переноса веса и наклона пилота (независимо от FPS)
 	if delta > 0.0001:
 		var inst_long_g: float = clampf((fwd_new - _prev_forward_vel) / delta / _gravity, -2.5, 2.5)
 		var inst_lat_g: float = clampf((side_vel_new - side_before_tire) / delta / _gravity, -2.5, 2.5)
@@ -992,7 +957,6 @@ func _apply_physics(delta: float) -> void:
 
 	move_and_slide()
 
-	# --- Реалистичный импульсный отскок, разворачивающий момент и трение об ограду / соперников ---
 	var col_count: int = get_slide_collision_count()
 	if col_count > 0:
 		var cur_vel: Vector3 = Vector3(pre_h_vel.x, 0.0, pre_h_vel.z)
@@ -1122,7 +1086,6 @@ func _update_visuals(delta: float) -> void:
 		var target_z: float = deg_to_rad(-steer_input * max_wheel_angle_deg) + road_kick
 		_steering_wheel.rotation.z = lerpf(_steering_wheel.rotation.z, target_z, clampf(delta * 18.0, 0.0, 1.0) if delta > 0.0 else 1.0)
 
-	# Геометрия Аккермана на передних кулаках
 	var yaw_l: float
 	var yaw_r: float
 	if steer_input >= 0.0:
@@ -1154,7 +1117,6 @@ func _update_visuals(delta: float) -> void:
 	_update_steering_linkage()
 	_update_driver_ik()
 
-	# Телеметрия на экране MyChron
 	if _dash_speed_label != null:
 		_dash_speed_label.text = "%02d" % roundi(get_speed_kmh())
 
