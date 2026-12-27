@@ -22,7 +22,7 @@ var _slider_pad: Control
 var _slider_knob: ColorRect
 Панели меню
 var _settings_overlay: Control
-var _edit_banner: Control
+var _edit_banner_wrap: CenterContainer
 var _gyro_btn: Button
 var _slider_btn: Button
 var _sens_slider: HSlider
@@ -63,7 +63,7 @@ if lap_timer != null:
 lap_timer.race_finished.connect(_on_race_finished)
 get_viewport().size_changed.connect(_apply_safe_area)
 _apply_safe_area()
-_apply_layout_and_mode()
+call_deferred("_apply_layout_and_mode")
 func _make_glass_style(bg: Color, border: Color, radius: int = 12, border_w: int = 2) -> StyleBoxFlat:
 var sb := StyleBoxFlat.new()
 sb.bg_color = bg
@@ -72,9 +72,9 @@ sb.set_border_width_all(border_w)
 sb.set_corner_radius_all(radius)
 return sb
 func _build_top_hud() -> void:
-# Левый верхний блок: круг / время / лучший / дельта (как RR3)
 var left_panel := PanelContainer.new()
 left_panel.name = "LeftHUD"
+left_panel.position = Vector2(14, 14)
 left_panel.add_theme_stylebox_override("panel", _make_glass_style(Color(0.05, 0.07, 0.11, 0.65), Color(1, 1, 1, 0.16), 10, 1))
 left_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 _safe_root.add_child(left_panel)
@@ -100,6 +100,7 @@ _time_lbl.add_theme_font_size_override("font_size", 28)
 lv.add_child(_time_lbl)
 var sub_row := HBoxContainer.new()
 sub_row.add_theme_constant_override("separation", 12)
+sub_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 lv.add_child(sub_row)
 _best_lbl = Label.new()
 _best_lbl.text = "ЛУЧШ. --:--.--"
@@ -110,12 +111,20 @@ _delta_lbl = Label.new()
 _delta_lbl.text = ""
 _delta_lbl.add_theme_font_size_override("font_size", 13)
 sub_row.add_child(_delta_lbl)
-# Правый верхний блок: скорость + кнопка Пауза/Настройки
 var right_row := HBoxContainer.new()
 right_row.name = "RightHUD"
 right_row.add_theme_constant_override("separation", 10)
-right_row.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-right_row.position = Vector2(-236, 14)
+right_row.anchor_left = 1.0
+right_row.anchor_right = 1.0
+right_row.anchor_top = 0.0
+right_row.anchor_bottom = 0.0
+right_row.offset_left = -260.0
+right_row.offset_right = -14.0
+right_row.offset_top = 14.0
+right_row.offset_bottom = 66.0
+right_row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+right_row.alignment = BoxContainer.ALIGNMENT_END
+right_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 _safe_root.add_child(right_row)
 var spd_panel := PanelContainer.new()
 spd_panel.add_theme_stylebox_override("panel", _make_glass_style(Color(0.05, 0.07, 0.11, 0.65), Color(1, 1, 1, 0.16), 10, 1))
@@ -140,12 +149,16 @@ pause_btn.add_theme_stylebox_override("normal", _make_glass_style(Color(0.08, 0.
 pause_btn.add_theme_stylebox_override("pressed", _make_glass_style(Color(0.85, 0.14, 0.16, 0.85), Color(1, 1, 1, 0.5), 10, 1))
 pause_btn.pressed.connect(_open_settings)
 right_row.add_child(pause_btn)
-# Компактный индикатор наклона сверху по центру (только в режиме Гироскоп)
 _tilt_indicator_bar = ColorRect.new()
-_tilt_indicator_bar.size = Vector2(180, 6)
 _tilt_indicator_bar.color = Color(0.08, 0.10, 0.14, 0.55)
-_tilt_indicator_bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
-_tilt_indicator_bar.position = Vector2(-90, 22)
+_tilt_indicator_bar.anchor_left = 0.5
+_tilt_indicator_bar.anchor_right = 0.5
+_tilt_indicator_bar.anchor_top = 0.0
+_tilt_indicator_bar.anchor_bottom = 0.0
+_tilt_indicator_bar.offset_left = -90.0
+_tilt_indicator_bar.offset_right = 90.0
+_tilt_indicator_bar.offset_top = 22.0
+_tilt_indicator_bar.offset_bottom = 28.0
 _tilt_indicator_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 _safe_root.add_child(_tilt_indicator_bar)
 _tilt_puck = ColorRect.new()
@@ -154,17 +167,13 @@ _tilt_puck.position = Vector2(82, -3)
 _tilt_puck.color = Color(0.18, 0.82, 1.0)
 _tilt_puck.mouse_filter = Control.MOUSE_FILTER_IGNORE
 _tilt_indicator_bar.add_child(_tilt_puck)
-left_panel.position = Vector2(14, 14)
 func _build_touch_controls() -> void:
-# Педаль ТОРМОЗ (полупрозрачная RR3 с красным акцентом)
 _brake_pad = _create_pedal_pad("ТОРМОЗ", Color(0.88, 0.18, 0.20, 0.30), Color(0.96, 0.28, 0.28, 0.72))
 _brake_pad.gui_input.connect(func(ev: InputEvent) -> void: _on_pedal_input(ev, false))
 _safe_root.add_child(_brake_pad)
-# Педаль ГАЗ (полупрозрачная RR3 с зелёным/голубым акцентом)
 _gas_pad = _create_pedal_pad("ГАЗ", Color(0.10, 0.78, 0.36, 0.30), Color(0.22, 0.94, 0.52, 0.72))
 _gas_pad.gui_input.connect(func(ev: InputEvent) -> void: _on_pedal_input(ev, true))
 _safe_root.add_child(_gas_pad)
-# Горизонтальный слайдер руления (RR3-стиль)
 _slider_pad = Panel.new()
 _slider_pad.size = BASE_SLIDER_SIZE
 _slider_pad.add_theme_stylebox_override("panel", _make_glass_style(Color(0.05, 0.08, 0.12, 0.54), Color(0.22, 0.82, 1.0, 0.55), 36, 2))
@@ -173,24 +182,45 @@ _slider_pad.gui_input.connect(_on_slider_input)
 _safe_root.add_child(_slider_pad)
 var center_tick := ColorRect.new()
 center_tick.color = Color(1, 1, 1, 0.45)
-center_tick.size = Vector2(3, 28)
-center_tick.set_anchors_preset(Control.PRESET_CENTER)
-center_tick.position = Vector2(-1.5, -14)
+center_tick.anchor_left = 0.5
+center_tick.anchor_right = 0.5
+center_tick.anchor_top = 0.5
+center_tick.anchor_bottom = 0.5
+center_tick.offset_left = -1.5
+center_tick.offset_right = 1.5
+center_tick.offset_top = -14.0
+center_tick.offset_bottom = 14.0
 center_tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
 _slider_pad.add_child(center_tick)
 var hint_l := Label.new()
 hint_l.text = "◀"
 hint_l.add_theme_font_size_override("font_size", 22)
 hint_l.add_theme_color_override("font_color", Color(1, 1, 1, 0.42))
-hint_l.position = Vector2(18, 20)
+hint_l.anchor_left = 0.0
+hint_l.anchor_right = 0.0
+hint_l.anchor_top = 0.5
+hint_l.anchor_bottom = 0.5
+hint_l.offset_left = 18.0
+hint_l.offset_right = 46.0
+hint_l.offset_top = -16.0
+hint_l.offset_bottom = 16.0
+hint_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 hint_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 _slider_pad.add_child(hint_l)
 var hint_r := Label.new()
 hint_r.text = "▶"
 hint_r.add_theme_font_size_override("font_size", 22)
 hint_r.add_theme_color_override("font_color", Color(1, 1, 1, 0.42))
-hint_r.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-hint_r.position = Vector2(-42, -16)
+hint_r.anchor_left = 1.0
+hint_r.anchor_right = 1.0
+hint_r.anchor_top = 0.5
+hint_r.anchor_bottom = 0.5
+hint_r.offset_left = -46.0
+hint_r.offset_right = -18.0
+hint_r.offset_top = -16.0
+hint_r.offset_bottom = 16.0
+hint_r.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+hint_r.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 hint_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 _slider_pad.add_child(hint_r)
 _slider_knob = ColorRect.new()
@@ -215,18 +245,25 @@ lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 p.add_child(lbl)
 return p
 func _build_edit_banner() -> void:
-_edit_banner = PanelContainer.new()
-_edit_banner.visible = false
-_edit_banner.add_theme_stylebox_override("panel", _make_glass_style(Color(0.05, 0.08, 0.12, 0.88), Color(0.22, 0.82, 1.0, 0.85), 14, 2))
-_edit_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-_edit_banner.position = Vector2(-260, 16)
-_safe_root.add_child(_edit_banner)
+_edit_banner_wrap = CenterContainer.new()
+_edit_banner_wrap.visible = false
+_edit_banner_wrap.anchor_left = 0.0
+_edit_banner_wrap.anchor_right = 1.0
+_edit_banner_wrap.anchor_top = 0.0
+_edit_banner_wrap.anchor_bottom = 0.0
+_edit_banner_wrap.offset_top = 14.0
+_edit_banner_wrap.offset_bottom = 76.0
+_edit_banner_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+_safe_root.add_child(_edit_banner_wrap)
+var banner := PanelContainer.new()
+banner.add_theme_stylebox_override("panel", _make_glass_style(Color(0.05, 0.08, 0.12, 0.88), Color(0.22, 0.82, 1.0, 0.85), 14, 2))
+_edit_banner_wrap.add_child(banner)
 var m := MarginContainer.new()
 m.add_theme_constant_override("margin_left", 18)
 m.add_theme_constant_override("margin_right", 18)
 m.add_theme_constant_override("margin_top", 10)
 m.add_theme_constant_override("margin_bottom", 10)
-_edit_banner.add_child(m)
+banner.add_child(m)
 var h := HBoxContainer.new()
 h.add_theme_constant_override("separation", 14)
 m.add_child(h)
@@ -247,7 +284,7 @@ done.text = "ГОТОВО"
 done.add_theme_stylebox_override("normal", _make_glass_style(Color(0.12, 0.72, 0.34, 0.9), Color(1, 1, 1, 0.4), 8, 1))
 done.pressed.connect(func() -> void:
 _edit_mode = false
-_edit_banner.visible = false
+_edit_banner_wrap.visible = false
 var sm = get_node_or_null("/root/SettingsManager")
 if sm != null:
 sm.save_settings()
@@ -261,12 +298,14 @@ _settings_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 _settings_overlay.color = Color(0.02, 0.04, 0.07, 0.72)
 _settings_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 add_child(_settings_overlay)
+var center := CenterContainer.new()
+center.set_anchors_preset(Control.PRESET_FULL_RECT)
+center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+_settings_overlay.add_child(center)
 var card := PanelContainer.new()
 card.add_theme_stylebox_override("panel", _make_glass_style(Color(0.08, 0.11, 0.16, 0.96), Color(0.22, 0.80, 1.0, 0.50), 16, 2))
-card.set_anchors_preset(Control.PRESET_CENTER)
 card.custom_minimum_size = Vector2(560, 0)
-card.position = Vector2(-280, -245)
-_settings_overlay.add_child(card)
+center.add_child(card)
 var m := MarginContainer.new()
 m.add_theme_constant_override("margin_left", 24)
 m.add_theme_constant_override("margin_right", 24)
@@ -281,7 +320,6 @@ title.text = "ПАУЗА И НАСТРОЙКИ"
 title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 title.add_theme_font_size_override("font_size", 24)
 vb.add_child(title)
-# Переключатель Гироскоп / Горизонтальный слайдер
 var mode_lbl := Label.new()
 mode_lbl.text = "РЕЖИМ РУЛЕНИЯ"
 mode_lbl.add_theme_font_size_override("font_size", 13)
@@ -302,7 +340,6 @@ _slider_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 _slider_btn.custom_minimum_size = Vector2(0, 44)
 _slider_btn.pressed.connect(func() -> void: _set_steer_mode(1))
 mode_row.add_child(_slider_btn)
-# Чувствительность и опции гироскопа
 var sens_row := HBoxContainer.new()
 sens_row.add_theme_constant_override("separation", 12)
 vb.add_child(sens_row)
@@ -349,7 +386,6 @@ sm.save_settings()
 _refresh_settings_ui()
 )
 g_row.add_child(_gyro_inv_btn)
-# Размеры педалей ГАЗ, ТОРМОЗ и СЛАЙДЕР
 _gas_size_slider = _add_scale_row(vb, "Размер ГАЗ:", 0.6, 1.6, func(v: float) -> void:
 var sm = get_node_or_null("/root/SettingsManager")
 if sm != null:
@@ -371,7 +407,6 @@ sm.slider_scale = v
 sm.save_settings()
 _apply_layout_and_mode()
 )
-# Позиции и обмен сторон
 var layout_row := HBoxContainer.new()
 layout_row.add_theme_constant_override("separation", 10)
 vb.add_child(layout_row)
@@ -391,7 +426,6 @@ if sm != null:
 sm.swap_pedals_lr()
 )
 layout_row.add_child(swap_btn)
-# Нижние кнопки действий
 var bot_row := HBoxContainer.new()
 bot_row.add_theme_constant_override("separation", 10)
 vb.add_child(bot_row)
@@ -440,13 +474,16 @@ _finish_overlay = ColorRect.new()
 _finish_overlay.visible = false
 _finish_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 _finish_overlay.color = Color(0.02, 0.04, 0.07, 0.78)
+_finish_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 add_child(_finish_overlay)
+var center := CenterContainer.new()
+center.set_anchors_preset(Control.PRESET_FULL_RECT)
+center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+_finish_overlay.add_child(center)
 var card := PanelContainer.new()
 card.add_theme_stylebox_override("panel", _make_glass_style(Color(0.08, 0.11, 0.16, 0.96), Color(0.18, 0.88, 0.42, 0.7), 16, 2))
-card.set_anchors_preset(Control.PRESET_CENTER)
 card.custom_minimum_size = Vector2(400, 0)
-card.position = Vector2(-200, -110)
-_finish_overlay.add_child(card)
+center.add_child(card)
 var m := MarginContainer.new()
 m.add_theme_constant_override("margin_left", 28)
 m.add_theme_constant_override("margin_right", 28)
@@ -501,8 +538,8 @@ kart.set("controls_paused", false)
 func _enter_layout_edit_mode() -> void:
 _settings_overlay.visible = false
 _edit_mode = true
-_edit_banner.visible = true
-_slider_pad.visible = true # Показываем слайдер, чтобы можно было настроить его позицию заранее
+_edit_banner_wrap.visible = true
+_slider_pad.visible = true
 func _restart_race() -> void:
 _settings_overlay.visible = false
 _finish_overlay.visible = false
@@ -527,6 +564,13 @@ _brake_size_slider.set_value_no_signal(sm.brake_scale)
 _slider_size_slider.set_value_no_signal(sm.slider_scale)
 _gyro_inv_btn.text = "ИНВЕРСИЯ: ВКЛ" if sm.gyro_invert else "ИНВЕРСИЯ: ВЫКЛ"
 _sound_btn.text = "ЗВУК: ВКЛ" if sm.sound_enabled else "ЗВУК: ВЫКЛ"
+func _get_safe_area_size() -> Vector2:
+var vp: Vector2 = get_viewport().get_visible_rect().size
+var w: float = vp.x - _safe_root.offset_left + _safe_root.offset_right
+var h: float = vp.y - _safe_root.offset_top + _safe_root.offset_bottom
+if w < 10.0 or h < 10.0:
+return vp
+return Vector2(w, h)
 func _apply_safe_area() -> void:
 var vp: Vector2 = get_viewport().get_visible_rect().size
 var sa: Rect2i = DisplayServer.get_display_safe_area()
@@ -543,9 +587,7 @@ func _apply_layout_and_mode() -> void:
 var sm = get_node_or_null("/root/SettingsManager")
 if sm == null:
 return
-var area: Vector2 = _safe_root.size
-if area.x < 10.0 or area.y < 10.0:
-area = get_viewport().get_visible_rect().size
+var area: Vector2 = _get_safe_area_size()
 _gas_pad.size = BASE_PEDAL_SIZE * sm.gas_scale
 _gas_pad.position = area * sm.gas_pos - _gas_pad.size * 0.5
 _brake_pad.size = BASE_PEDAL_SIZE * sm.brake_scale
@@ -614,7 +656,7 @@ func _handle_drag_edit(ev: InputEvent, pad: Control) -> void:
 var sm = get_node_or_null("/root/SettingsManager")
 if sm == null:
 return
-var area: Vector2 = _safe_root.size
+var area: Vector2 = _get_safe_area_size()
 if ev is InputEventScreenTouch:
 if ev.pressed and _drag_touch_id == -1:
 _drag_touch_id = ev.index
