@@ -21,10 +21,9 @@ const TIE_ROD_NOMINAL_LEN: float = 0.390
 
 const GRIP_OFFSET_L := Vector3(-0.165, 0.005, 0.008)
 const GRIP_OFFSET_R := Vector3(0.165, 0.005, 0.008)
-const WRIST_MARKER_L := Vector3(-0.020, -0.008, 0.122)
-const WRIST_MARKER_R := Vector3(0.020, -0.008, 0.122)
-# Небольшой нахлёст предплечья внутрь манжеты перчатки, чтобы исключить щель/разрыв текстуры
-const WRIST_TUCK_DEPTH: float = 0.022
+# Центр шарового шарнира запястья (совпадает с generate_kart_assets_3.py: (±0.018, -0.082, -0.004) в Blender)
+const WRIST_MARKER_L := Vector3(-0.018, -0.004, 0.082)
+const WRIST_MARKER_R := Vector3(0.018, -0.004, 0.082)
 
 const GAS_HINGE := Vector3(0.165, 0.085, -0.845)
 const BRAKE_HINGE := Vector3(-0.165, 0.085, -0.845)
@@ -39,8 +38,8 @@ const PEDAL_PRESS_DEG: float = -24.0
 const FOOT_REST_PITCH_DEG: float = 58.0
 const FOOT_PRESS_PITCH_DEG: float = 42.0
 
-const UPPER_ARM_LEN: float = 0.29
-const FOREARM_LEN: float = 0.26
+const UPPER_ARM_LEN: float = 0.27
+const FOREARM_LEN: float = 0.25
 const THIGH_LEN: float = 0.43
 const SHIN_LEN: float = 0.41
 
@@ -101,8 +100,8 @@ var _hit_cooldown: float = 0.0
 var _gyro_zero: float = 0.0
 var _gyro_ready: bool = false
 var _wheel_bump_phase: float = 0.0
-var _l_elbow_smooth: Vector3 = Vector3(-0.27, 0.30, -0.06)
-var _r_elbow_smooth: Vector3 = Vector3(0.27, 0.30, -0.06)
+var _l_pole_smooth := Vector3(-0.88, -0.32, 0.22)
+var _r_pole_smooth := Vector3(0.88, -0.32, 0.22)
 
 # --- Узлы рига ---
 var _wheel_mount: Node3D
@@ -223,99 +222,101 @@ func _upgrade_glb_materials(root: Node) -> void:
 			var mi: MeshInstance3D = cur as MeshInstance3D
 			if mi.mesh != null:
 				var m: Mesh = mi.mesh
-				for s in range(m.get_surface_count()):
-					var orig: Material = m.surface_get_material(s)
-					if orig is StandardMaterial3D:
-						var mat: StandardMaterial3D = (orig as StandardMaterial3D).duplicate() as StandardMaterial3D
-						mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-						var mname: String = orig.resource_name.to_lower()
+				var surf_count: int = m.get_surface_count()
+				if surf_count > 0:
+					for s in range(surf_count):
+						var orig: Material = m.surface_get_material(s)
+						if orig is StandardMaterial3D:
+							var mat: StandardMaterial3D = (orig as StandardMaterial3D).duplicate() as StandardMaterial3D
+							mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+							var mname: String = orig.resource_name.to_lower()
 
-						if mname.contains("kartred") or mname.contains("platewhite") or mname.contains("wheelyellow"):
-							mat.clearcoat_enabled = true
-							mat.clearcoat = 0.90
-							mat.clearcoat_roughness = 0.11
-							mat.roughness = 0.24
-							mat.metallic = 0.28 if mname.contains("kartred") else 0.08
-						elif mname.contains("capgreen") or mname.contains("btnred") or mname.contains("btnblue"):
-							mat.clearcoat_enabled = true
-							mat.clearcoat = 0.55
-							mat.clearcoat_roughness = 0.18
-							mat.roughness = 0.32
-						elif mname.contains("wheelalu") or mname.contains("steelcol") or mname.contains("rimlip") or mname.contains("rodalu") or mname.contains("knucklesteel") or mname.contains("pedalalu") or mname.contains("watchsteel"):
-							mat.metallic = 0.94
-							mat.roughness = 0.20
-						elif mname.contains("colbrass") or mname.contains("knucklebrass") or mname.contains("valvebrass"):
-							mat.metallic = 0.90
-							mat.roughness = 0.25
-						elif mname.contains("magrim") or mname.contains("wheelhubdark") or mname.contains("kartframe") or mname.contains("colanodized") or mname.contains("rodjamnut") or mname.contains("knuckledark") or mname.contains("pedalmount") or mname.contains("enginealu"):
-							mat.metallic = 0.78
-							mat.roughness = 0.32
-						elif mname.contains("wheelgrip") or mname.contains("pedalgrip") or mname.contains("dashrubber"):
-							mat.roughness = 0.84
-							mat.normal_enabled = true
-							mat.normal_texture = _micro_normal_tex
-							mat.normal_scale = 0.50
-						elif mname.contains("bumperblack"):
-							mat.roughness = 0.54
-							mat.metallic = 0.04
-							mat.normal_enabled = true
-							mat.normal_texture = _micro_normal_tex
-							mat.normal_scale = 0.28
-						elif mname.contains("seatblack"):
-							mat.roughness = 0.38
-							mat.clearcoat_enabled = true
-							mat.clearcoat = 0.35
-							mat.clearcoat_roughness = 0.28
-						elif mname.contains("slickrubber"):
-							mat.roughness = 0.56
-							mat.normal_enabled = true
-							mat.normal_texture = _micro_normal_tex
-							mat.normal_scale = 0.25
-						elif mname.contains("floorribbed"):
-							mat.roughness = 0.56
-							mat.metallic = 0.16
-							mat.normal_enabled = true
-							mat.normal_texture = _micro_normal_tex
-							mat.normal_scale = 0.24
-						elif mname.contains("suitgrid") or mname.contains("suitcuffteal") or mname.contains("suitbelt"):
-							mat.roughness = 0.80
-							mat.normal_enabled = true
-							mat.normal_texture = _fabric_normal_tex
-							mat.normal_scale = 0.30
-							mat.rim_enabled = true
-							mat.rim = 0.22
-							mat.rim_tint = 0.25
-						elif mname.contains("kneearmor") or mname.contains("glove") or mname.contains("wriststrap"):
-							mat.roughness = 0.78 if mname.contains("suede") or mname.contains("cuff") else 0.62
-							mat.normal_enabled = true
-							mat.normal_texture = _fabric_normal_tex
-							mat.normal_scale = 0.36
-							mat.rim_enabled = true
-							mat.rim = 0.24
-							mat.rim_tint = 0.22
-						elif mname.contains("shoewhite") or mname.contains("shoesole") or mname.contains("shoeaccent"):
-							mat.roughness = 0.72 if mname.contains("sole") else 0.58
-							mat.normal_enabled = true
-							mat.normal_texture = _fabric_normal_tex
-							mat.normal_scale = 0.22
-						elif mname.contains("dashscreen"):
-							mat.roughness = 0.12
-							mat.clearcoat_enabled = true
-							mat.clearcoat = 0.85
-							mat.clearcoat_roughness = 0.06
-							mat.emission_enabled = true
-							mat.emission = Color(0.14, 0.76, 1.0)
-							mat.emission_energy_multiplier = 0.82
-						elif mname.contains("dashbody"):
-							mat.metallic = 0.20
-							mat.roughness = 0.36
-						elif mname.contains("watchdial"):
-							mat.clearcoat_enabled = true
-							mat.clearcoat = 0.90
-							mat.clearcoat_roughness = 0.06
-							mat.roughness = 0.14
+							if mname.contains("kartred") or mname.contains("platewhite") or mname.contains("wheelyellow"):
+								mat.clearcoat_enabled = true
+								mat.clearcoat = 0.90
+								mat.clearcoat_roughness = 0.11
+								mat.roughness = 0.24
+								mat.metallic = 0.28 if mname.contains("kartred") else 0.08
+							elif mname.contains("capgreen") or mname.contains("btnred") or mname.contains("btnblue"):
+								mat.clearcoat_enabled = true
+								mat.clearcoat = 0.55
+								mat.clearcoat_roughness = 0.18
+								mat.roughness = 0.32
+							elif mname.contains("wheelalu") or mname.contains("steelcol") or mname.contains("rimlip") or mname.contains("rodalu") or mname.contains("knucklesteel") or mname.contains("pedalalu") or mname.contains("watchsteel"):
+								mat.metallic = 0.94
+								mat.roughness = 0.20
+							elif mname.contains("colbrass") or mname.contains("knucklebrass") or mname.contains("valvebrass"):
+								mat.metallic = 0.90
+								mat.roughness = 0.25
+							elif mname.contains("magrim") or mname.contains("wheelhubdark") or mname.contains("kartframe") or mname.contains("colanodized") or mname.contains("rodjamnut") or mname.contains("knuckledark") or mname.contains("pedalmount") or mname.contains("enginealu"):
+								mat.metallic = 0.78
+								mat.roughness = 0.32
+							elif mname.contains("wheelgrip") or mname.contains("pedalgrip") or mname.contains("dashrubber"):
+								mat.roughness = 0.84
+								mat.normal_enabled = true
+								mat.normal_texture = _micro_normal_tex
+								mat.normal_scale = 0.50
+							elif mname.contains("bumperblack"):
+								mat.roughness = 0.54
+								mat.metallic = 0.04
+								mat.normal_enabled = true
+								mat.normal_texture = _micro_normal_tex
+								mat.normal_scale = 0.28
+							elif mname.contains("seatblack"):
+								mat.roughness = 0.38
+								mat.clearcoat_enabled = true
+								mat.clearcoat = 0.35
+								mat.clearcoat_roughness = 0.28
+							elif mname.contains("slickrubber"):
+								mat.roughness = 0.56
+								mat.normal_enabled = true
+								mat.normal_texture = _micro_normal_tex
+								mat.normal_scale = 0.25
+							elif mname.contains("floorribbed"):
+								mat.roughness = 0.56
+								mat.metallic = 0.16
+								mat.normal_enabled = true
+								mat.normal_texture = _micro_normal_tex
+								mat.normal_scale = 0.24
+							elif mname.contains("suitgrid") or mname.contains("suitcuff") or mname.contains("suitbelt"):
+								mat.roughness = 0.82
+								mat.normal_enabled = true
+								mat.normal_texture = _fabric_normal_tex
+								mat.normal_scale = 0.30
+								mat.rim_enabled = true
+								mat.rim = 0.20
+								mat.rim_tint = 0.22
+							elif mname.contains("kneearmor") or mname.contains("glove") or mname.contains("wriststrap"):
+								mat.roughness = 0.78 if (mname.contains("suede") or mname.contains("cuff")) else 0.60
+								mat.normal_enabled = true
+								mat.normal_texture = _fabric_normal_tex
+								mat.normal_scale = 0.36
+								mat.rim_enabled = true
+								mat.rim = 0.22
+								mat.rim_tint = 0.20
+							elif mname.contains("shoewhite") or mname.contains("shoesole") or mname.contains("shoeaccent"):
+								mat.roughness = 0.72 if mname.contains("sole") else 0.58
+								mat.normal_enabled = true
+								mat.normal_texture = _fabric_normal_tex
+								mat.normal_scale = 0.22
+							elif mname.contains("dashscreen"):
+								mat.roughness = 0.12
+								mat.clearcoat_enabled = true
+								mat.clearcoat = 0.85
+								mat.clearcoat_roughness = 0.06
+								mat.emission_enabled = true
+								mat.emission = Color(0.14, 0.76, 1.0)
+								mat.emission_energy_multiplier = 0.82
+							elif mname.contains("dashbody"):
+								mat.metallic = 0.20
+								mat.roughness = 0.36
+							elif mname.contains("watchdial"):
+								mat.clearcoat_enabled = true
+								mat.clearcoat = 0.90
+								mat.clearcoat_roughness = 0.06
+								mat.roughness = 0.14
 
-						mi.set_surface_override_material(s, mat)
+							mi.set_surface_override_material(s, mat)
 		for ch in cur.get_children():
 			stack.append(ch)
 
@@ -467,7 +468,7 @@ func _build_driver_rig() -> void:
 func _solve_two_bone_ik(root: Vector3, target: Vector3, len_a: float, len_b: float, pole_hint: Vector3) -> Vector3:
 	var to_target: Vector3 = target - root
 	var raw_dist: float = to_target.length()
-	var min_dist: float = maxf(0.02, absf(len_a - len_b) + 0.015)
+	var min_dist: float = maxf(0.025, absf(len_a - len_b) + 0.015)
 	var max_dist: float = maxf(min_dist + 0.01, (len_a + len_b) - 0.006)
 	var dist: float = clampf(raw_dist, min_dist, max_dist)
 	var dir: Vector3 = to_target / maxf(0.0001, raw_dist)
@@ -533,7 +534,7 @@ func _update_steering_linkage() -> void:
 	_place_tie_rod(_tie_rod_r, pitman_r, knuckle_r)
 
 
-func _update_driver_ik() -> void:
+func _update_driver_ik(delta: float) -> void:
 	if _wheel_mount == null or _steering_wheel == null:
 		return
 
@@ -544,54 +545,50 @@ func _update_driver_ik() -> void:
 		_driver_torso.rotation.z = clampf(lateral_g * 0.045, -0.06, 0.06)
 
 	var col_xform: Transform3D = _wheel_mount.transform * _steering_wheel.transform
-	var l_wrist_raw: Vector3 = col_xform * (GRIP_OFFSET_L + WRIST_MARKER_L)
-	var r_wrist_raw: Vector3 = col_xform * (GRIP_OFFSET_R + WRIST_MARKER_R)
+	var l_wrist: Vector3 = col_xform * (GRIP_OFFSET_L + WRIST_MARKER_L)
+	var r_wrist: Vector3 = col_xform * (GRIP_OFFSET_R + WRIST_MARKER_R)
 
-	# Мягкий вынос плеч при повороте руля
-	var reach_l: float = clampf(-l_wrist_raw.z - 0.16, 0.0, 0.065)
-	var reach_r: float = clampf(-r_wrist_raw.z - 0.16, 0.0, 0.065)
-	var l_shoulder: Vector3 = Vector3(-0.215 + sway_x, 0.475, 0.125 + sway_z - reach_l * 0.45)
-	var r_shoulder: Vector3 = Vector3(0.215 + sway_x, 0.475, 0.125 + sway_z - reach_r * 0.45)
+	# Естественное положение плеч (выше оси руля, снижает излом в запястье)
+	var reach_l: float = clampf(-l_wrist.z - 0.19, 0.0, 0.065)
+	var reach_r: float = clampf(-r_wrist.z - 0.19, 0.0, 0.065)
+	var l_shoulder: Vector3 = Vector3(-0.225 + sway_x, 0.520, 0.115 + sway_z - reach_l * 0.40)
+	var r_shoulder: Vector3 = Vector3(0.225 + sway_x, 0.520, 0.115 + sway_z - reach_r * 0.40)
 
-	# Биомеханика по 3 фото: при подъёме кисти на верхнюю дугу (~12 часов)
-	# локоть отводится наружу и слегка приподнимается, сохраняя плавный переход к запястью
-	var l_high: float = clampf((l_wrist_raw.y - 0.43) * 3.5, 0.0, 1.0)
-	var r_high: float = clampf((r_wrist_raw.y - 0.43) * 3.5, 0.0, 1.0)
-	var l_pole := Vector3(
-		-0.76 - l_high * 0.18 + clampf(l_wrist_raw.x * 0.35, -0.20, 0.12),
-		-0.64 + l_high * 0.36,
-		0.26 + clampf(l_wrist_raw.z * 0.25, -0.12, 0.12)
+	# Сглаживаем полюс (не точку локтя!), чтобы длина костей всегда оставалась ровно rest_len без деформации шарнира
+	var l_high: float = clampf((l_wrist.y - 0.50) * 4.5, 0.0, 1.0)
+	var r_high: float = clampf((r_wrist.y - 0.50) * 4.5, 0.0, 1.0)
+	var l_pole_target := Vector3(
+		-0.88 - l_high * 0.10 + clampf(l_wrist.x * 0.25, -0.14, 0.10),
+		-0.34 + l_high * 0.30,
+		0.22 + clampf(l_wrist.z * 0.18, -0.08, 0.08)
 	)
-	var r_pole := Vector3(
-		0.76 + r_high * 0.18 + clampf(r_wrist_raw.x * 0.35, -0.12, 0.20),
-		-0.64 + r_high * 0.36,
-		0.26 + clampf(r_wrist_raw.z * 0.25, -0.12, 0.12)
+	var r_pole_target := Vector3(
+		0.88 + r_high * 0.10 + clampf(r_wrist.x * 0.25, -0.10, 0.14),
+		-0.34 + r_high * 0.30,
+		0.22 + clampf(r_wrist.z * 0.18, -0.08, 0.08)
 	)
 
-	var l_elbow_target: Vector3 = _solve_two_bone_ik(l_shoulder, l_wrist_raw, UPPER_ARM_LEN, FOREARM_LEN, l_pole)
-	var r_elbow_target: Vector3 = _solve_two_bone_ik(r_shoulder, r_wrist_raw, UPPER_ARM_LEN, FOREARM_LEN, r_pole)
+	var pole_alpha: float = 1.0 if delta <= 0.0 else clampf(delta * 20.0, 0.0, 1.0)
+	_l_pole_smooth = _l_pole_smooth.lerp(l_pole_target, pole_alpha)
+	_r_pole_smooth = _r_pole_smooth.lerp(r_pole_target, pole_alpha)
 
-	var elbow_alpha: float = clampf(get_physics_process_delta_time() * 24.0, 0.0, 1.0)
-	_l_elbow_smooth = _l_elbow_smooth.lerp(l_elbow_target, elbow_alpha)
-	_r_elbow_smooth = _r_elbow_smooth.lerp(r_elbow_target, elbow_alpha)
+	var l_elbow: Vector3 = _solve_two_bone_ik(l_shoulder, l_wrist, UPPER_ARM_LEN, FOREARM_LEN, _l_pole_smooth)
+	var r_elbow: Vector3 = _solve_two_bone_ik(r_shoulder, r_wrist, UPPER_ARM_LEN, FOREARM_LEN, _r_pole_smooth)
 
-	# Распределяем пронацию/супинацию предплечья по ориентации руля (как жёлтый скотч на фото)
+	# Распределяем пронацию/супинацию равномерно по длине предплечья
 	var wheel_up: Vector3 = col_xform.basis.y.normalized()
-	var l_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, 0.62).normalized()
-	var r_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, 0.62).normalized()
-	var l_upper_up: Vector3 = Vector3.UP.lerp(l_forearm_up, 0.30).normalized()
-	var r_upper_up: Vector3 = Vector3.UP.lerp(r_forearm_up, 0.30).normalized()
+	var l_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, 0.55)
+	l_forearm_up = l_forearm_up.normalized() if l_forearm_up.length_squared() > 0.001 else Vector3.UP
+	var r_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, 0.55)
+	r_forearm_up = r_forearm_up.normalized() if r_forearm_up.length_squared() > 0.001 else Vector3.UP
+	var l_upper_up: Vector3 = Vector3.UP.lerp(l_forearm_up, 0.28).normalized()
+	var r_upper_up: Vector3 = Vector3.UP.lerp(r_forearm_up, 0.28).normalized()
 
-	# Небольшой заход конца предплечья внутрь манжеты перчатки (исключает щель и разрыв)
-	var l_dir_to_wrist: Vector3 = (l_wrist_raw - _l_elbow_smooth).normalized()
-	var r_dir_to_wrist: Vector3 = (r_wrist_raw - _r_elbow_smooth).normalized()
-	var l_wrist_end: Vector3 = l_wrist_raw + l_dir_to_wrist * WRIST_TUCK_DEPTH
-	var r_wrist_end: Vector3 = r_wrist_raw + r_dir_to_wrist * WRIST_TUCK_DEPTH
-
-	_place_limb_segment(_l_upper_arm, l_shoulder, _l_elbow_smooth, l_upper_up, UPPER_ARM_LEN)
-	_place_limb_segment(_l_forearm, _l_elbow_smooth, l_wrist_end, l_forearm_up, FOREARM_LEN)
-	_place_limb_segment(_r_upper_arm, r_shoulder, _r_elbow_smooth, r_upper_up, UPPER_ARM_LEN)
-	_place_limb_segment(_r_forearm, _r_elbow_smooth, r_wrist_end, r_forearm_up, FOREARM_LEN)
+	# Конец предплечья точно в центре шарового шарнира запястья (без пробития манжеты)
+	_place_limb_segment(_l_upper_arm, l_shoulder, l_elbow, l_upper_up, UPPER_ARM_LEN)
+	_place_limb_segment(_l_forearm, l_elbow, l_wrist, l_forearm_up, FOREARM_LEN)
+	_place_limb_segment(_r_upper_arm, r_shoulder, r_elbow, r_upper_up, UPPER_ARM_LEN)
+	_place_limb_segment(_r_forearm, r_elbow, r_wrist, r_forearm_up, FOREARM_LEN)
 
 	if _gas_pedal != null:
 		_gas_pedal.rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESS_DEG, _throttle_smooth))
@@ -785,8 +782,8 @@ func reset_to_start() -> void:
 	_throttle_smooth = 0.0
 	_brake_smooth = 0.0
 	_wheel_bump_phase = 0.0
-	_l_elbow_smooth = Vector3(-0.27, 0.30, -0.06)
-	_r_elbow_smooth = Vector3(0.27, 0.30, -0.06)
+	_l_pole_smooth = Vector3(-0.88, -0.32, 0.22)
+	_r_pole_smooth = Vector3(0.88, -0.32, 0.22)
 	_engine_rpm = engine_idle_rpm
 	_clutch_lock = 0.0
 	current_rpm_ratio = 0.10
@@ -931,10 +928,12 @@ func _apply_physics(delta: float) -> void:
 			forward_vel -= (applied_brake_n / mass_safe) * delta
 			if forward_vel < 0.0:
 				forward_vel = 0.0
-		elif forward_vel < -0.15:
-			forward_vel = move_toward(forward_vel, 0.0, 9.5 * _brake_smooth * delta)
+		elif forward_vel > 0.05:
+			forward_vel = move_toward(forward_vel, 0.0, 7.5 * _brake_smooth * delta)
 		elif throttle_input <= 0.05:
-			forward_vel = maxf(forward_vel - 2.6 * _brake_smooth * delta, -3.2)
+			forward_vel = maxf(forward_vel - 2.8 * _brake_smooth * delta, -3.5)
+		elif forward_vel < -0.05:
+			forward_vel = move_toward(forward_vel, 0.0, 9.5 * _brake_smooth * delta)
 
 	var roll_n: float = mass_safe * _gravity * rolling_resistance_coeff
 	var engine_drag_n: float = 28.0 * _clutch_lock if eff_throttle <= 0.02 else 0.0
@@ -1153,7 +1152,7 @@ func _update_visuals(delta: float) -> void:
 				_rear_spin_r.rotate_x(rear_spin_delta)
 
 	_update_steering_linkage()
-	_update_driver_ik()
+	_update_driver_ik(delta)
 
 	if _dash_speed_label != null:
 		_dash_speed_label.text = "%02d" % roundi(get_speed_kmh())
