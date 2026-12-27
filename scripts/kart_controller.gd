@@ -3,15 +3,14 @@ extends CharacterBody3D
 signal wall_hit(intensity: float)
 
 # Характеристики (динамичный крытый карт ~68 км/ч, яркий контроль заноса)
-@export var max_speed: float = 19.5         # м/с (~70 км/ч)
-@export var acceleration: float = 13.5      # Разгон
-@export var brake_force: float = 21.0       # Торможение
-@export var steering_speed: float = 2.65    # Угловая скорость поворота
-@export var lateral_grip: float = 7.4       # Боковое сцепление
+@export var max_speed: float = 19.5
+@export var acceleration: float = 13.5
+@export var brake_force: float = 21.0
+@export var steering_speed: float = 2.65
+@export var lateral_grip: float = 7.4
 @export var drag_coeff: float = 0.016
 @export var max_wheel_angle_deg: float = 92.0
 
-# Единая конвенция: steer_input = -1.0 (ВЛЕВО), +1.0 (ВПРАВО)
 var throttle_input: float = 0.0
 var brake_input: float = 0.0
 var steer_input: float = 0.0
@@ -32,38 +31,64 @@ var _hit_cooldown: float = 0.0
 var _gyro_zero: float = 0.0
 var _gyro_ready: bool = false
 
-# Ссылки на процедурные / Blender-узлы кокпита
 var _steering_wheel: Node3D
 var _front_pivot_l: Node3D
 var _front_pivot_r: Node3D
 var _front_spin_l: Node3D
 var _front_spin_r: Node3D
 
-# Руки в спортивном костюме
 var _left_wrist_marker: Node3D
 var _right_wrist_marker: Node3D
 var _l_upper_arm: MeshInstance3D
 var _l_forearm: MeshInstance3D
-var _l_elbow: MeshInstance3D
+var _l_cuff: MeshInstance3D
 var _r_upper_arm: MeshInstance3D
 var _r_forearm: MeshInstance3D
-var _r_elbow: MeshInstance3D
+var _r_cuff: MeshInstance3D
 
-# Телеметрия на руле (MyChron-стиль через Label3D — без ViewportTexture!)
 var _dash_speed_label: Label3D
 var _dash_lap_label: Label3D
 var _dash_delta_label: Label3D
 var _dash_delta_mat: StandardMaterial3D
 var _rpm_led_mats: Array[StandardMaterial3D] = []
+var _micro_normal_tex: ImageTexture
+var _fabric_normal_tex: ImageTexture
+var _spark_particles: CPUParticles3D
 var lap_timer: Node
 
 
 func _ready() -> void:
     add_to_group("player_kart")
+    _build_micro_textures()
     _build_collider()
+    _build_under_kart_shadow()
     _build_cockpit_from_blender()
     _build_racing_suit_arms()
     _build_steering_dash_telemetry()
+    _build_spark_fx()
+
+
+func _build_micro_textures() -> void:
+    var fn_r := FastNoiseLite.new()
+    fn_r.seed = 314
+    fn_r.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+    fn_r.fractal_octaves = 3
+    fn_r.frequency = 0.24
+    var nr: Image = fn_r.get_seamless_image(256, 256, false, false, 0.1, true)
+    nr.convert(Image.FORMAT_RGB8)
+    nr.bump_map_to_normal_map(2.2)
+    nr.generate_mipmaps()
+    _micro_normal_tex = ImageTexture.create_from_image(nr)
+
+    var fn_f := FastNoiseLite.new()
+    fn_f.seed = 515
+    fn_f.noise_type = FastNoiseLite.TYPE_CELLULAR
+    fn_f.frequency = 0.32
+    var nf: Image = fn_f.get_seamless_image(256, 256, false, false, 0.1, true)
+    nf.convert(Image.FORMAT_RGB8)
+    nf.bump_map_to_normal_map(1.8)
+    nf.generate_mipmaps()
+    _fabric_normal_tex = ImageTexture.create_from_image(nf)
 
 
 func _build_collider() -> void:
@@ -75,29 +100,108 @@ func _build_collider() -> void:
     add_child(col)
 
 
+func _build_under_kart_shadow() -> void:
+    var g := Gradient.new()
+    g.set_color(0, Color(0.0, 0.0, 0.0, 0.72))
+    g.set_color(1, Color(0.0, 0.0, 0.0, 0.0))
+    var gt := GradientTexture2D.new()
+    gt.gradient = g
+    gt.width = 128
+    gt.height = 128
+    gt.fill = GradientTexture2D.FILL_RADIAL
+    gt.fill_from = Vector2(0.5, 0.5)
+    gt.fill_to = Vector2(1.0, 0.5)
+
+    var smat := StandardMaterial3D.new()
+    smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    smat.albedo_texture = gt
+
+    var qm := QuadMesh.new()
+    qm.size = Vector2(1.75, 2.35)
+    qm.material = smat
+    var sh := MeshInstance3D.new()
+    sh.mesh = qm
+    sh.position = Vector3(0.0, 0.018, -0.22)
+    sh.rotation.x = -PI * 0.5
+    sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(sh)
+
+
+func _upgrade_glb_materials(root: Node) -> void:
+    var stack: Array[Node] = [root]
+    while not stack.is_empty():
+        var cur: Node = stack.pop_back()
+        if cur is MeshInstance3D and cur.mesh != null:
+            var m: Mesh = cur.mesh
+            for s in range(m.get_surface_count()):
+                var orig := m.surface_get_material(s)
+                if orig is StandardMaterial3D:
+                    var mat := orig.duplicate() as StandardMaterial3D
+                    mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+                    var mname: String = orig.resource_name.to_lower()
+
+                    if mname.contains("kartred") or mname.contains("platewhite") or mname.contains("wheelyellow"):
+                        mat.clearcoat_enabled = true
+                        mat.clearcoat = 0.92
+                        mat.clearcoat_roughness = 0.11
+                        mat.roughness = 0.24
+                        mat.metallic = 0.34 if mname.contains("kartred") else 0.10
+                    elif mname.contains("wheelalu") or mname.contains("steelcol") or mname.contains("rimlip"):
+                        mat.metallic = 0.95
+                        mat.roughness = 0.19
+                    elif mname.contains("magrim") or mname.contains("kartframe"):
+                        mat.metallic = 0.72
+                        mat.roughness = 0.34
+                    elif mname.contains("wheelgrip"):
+                        mat.roughness = 0.86
+                        mat.normal_enabled = true
+                        mat.normal_texture = _micro_normal_tex
+                        mat.normal_scale = 0.58
+                    elif mname.contains("slickrubber"):
+                        mat.roughness = 0.52
+                        mat.normal_enabled = true
+                        mat.normal_texture = _micro_normal_tex
+                        mat.normal_scale = 0.38
+                    elif mname.contains("glove"):
+                        mat.roughness = 0.62
+                        mat.normal_enabled = true
+                        mat.normal_texture = _fabric_normal_tex
+                        mat.normal_scale = 0.44
+                        mat.rim_enabled = true
+                        mat.rim = 0.26
+                        mat.rim_tint = 0.2
+                    elif mname.contains("dashscreen"):
+                        mat.roughness = 0.14
+                        mat.emission_enabled = true
+                        mat.emission = Color(0.14, 0.76, 1.0)
+                        mat.emission_energy_multiplier = 0.82
+                    elif mname.contains("dashbody"):
+                        mat.metallic = 0.25
+                        mat.roughness = 0.36
+
+                    cur.set_surface_override_material(s, mat)
+        for ch in cur.get_children():
+            stack.append(ch)
+
+
 func _load_glb(path: String) -> Node3D:
     if not ResourceLoader.exists(path):
         return null
     var packed := load(path) as PackedScene
     if packed == null:
         return null
-    return packed.instantiate() as Node3D
+    var inst := packed.instantiate() as Node3D
+    if inst != null:
+        _upgrade_glb_materials(inst)
+    return inst
 
 
 func _build_cockpit_from_blender() -> void:
-    # 1. Шасси и обтекатель
     var chassis := _load_glb("res://models/kart_chassis.glb")
     if chassis != null:
         add_child(chassis)
-    else:
-        var fb := MeshInstance3D.new()
-        var bm := BoxMesh.new()
-        bm.size = Vector3(1.0, 0.22, 1.6)
-        fb.mesh = bm
-        fb.position = Vector3(0.0, 0.16, -0.25)
-        add_child(fb)
 
-    # 2. Передние колёса с реальным поворотом и вращением
     _front_pivot_l = Node3D.new()
     _front_pivot_l.position = Vector3(-0.46, 0.135, -0.68)
     add_child(_front_pivot_l)
@@ -114,17 +218,7 @@ func _build_cockpit_from_blender() -> void:
         var wl := _load_glb("res://models/kart_wheel.glb")
         if wl != null:
             spin_node.add_child(wl)
-        else:
-            var cyl := CylinderMesh.new()
-            cyl.top_radius = 0.135
-            cyl.bottom_radius = 0.135
-            cyl.height = 0.13
-            var mi := MeshInstance3D.new()
-            mi.mesh = cyl
-            mi.rotation.z = PI * 0.5
-            spin_node.add_child(mi)
 
-    # 3. Наклоненная рулевая колонка + D-руль из Blender
     var wheel_mount := Node3D.new()
     wheel_mount.position = Vector3(0.0, 0.50, -0.34)
     wheel_mount.rotation.x = deg_to_rad(-28.0)
@@ -136,16 +230,7 @@ func _build_cockpit_from_blender() -> void:
     var sw := _load_glb("res://models/steering_wheel.glb")
     if sw != null:
         _steering_wheel.add_child(sw)
-    else:
-        var tor := TorusMesh.new()
-        tor.inner_radius = 0.135
-        tor.outer_radius = 0.165
-        var mi := MeshInstance3D.new()
-        mi.mesh = tor
-        mi.rotation.x = PI * 0.5
-        _steering_wheel.add_child(mi)
 
-    # 4. Скульптурные гоночные перчатки на 9 и 3 часах + сокеты запястий
     var left_grip := Node3D.new()
     left_grip.position = Vector3(-0.164, 0.005, 0.0)
     _steering_wheel.add_child(left_grip)
@@ -168,77 +253,99 @@ func _build_cockpit_from_blender() -> void:
 
 
 func _build_racing_suit_arms() -> void:
-    # Спортивный гоночный костюм: красно-белые рукава и тёмно-синие плечи
+    # Гладкие скульптурные рукава гоночного комбинезона с текстурой Nomex и контровым светом
     var suit_red := StandardMaterial3D.new()
-    suit_red.albedo_color = Color(0.84, 0.13, 0.14)
-    suit_red.roughness = 0.62
+    suit_red.albedo_color = Color(0.82, 0.11, 0.13)
+    suit_red.roughness = 0.72
+    suit_red.normal_enabled = true
+    suit_red.normal_texture = _fabric_normal_tex
+    suit_red.normal_scale = 0.45
+    suit_red.rim_enabled = true
+    suit_red.rim = 0.28
+    suit_red.rim_tint = 0.25
 
     var suit_navy := StandardMaterial3D.new()
-    suit_navy.albedo_color = Color(0.11, 0.15, 0.24)
-    suit_navy.roughness = 0.65
+    suit_navy.albedo_color = Color(0.09, 0.13, 0.21)
+    suit_navy.roughness = 0.74
+    suit_navy.normal_enabled = true
+    suit_navy.normal_texture = _fabric_normal_tex
+    suit_navy.normal_scale = 0.45
+    suit_navy.rim_enabled = true
+    suit_navy.rim = 0.24
 
-    var suit_white := StandardMaterial3D.new()
-    suit_white.albedo_color = Color(0.93, 0.94, 0.96)
-    suit_white.roughness = 0.56
+    var cuff_dark := StandardMaterial3D.new()
+    cuff_dark.albedo_color = Color(0.07, 0.08, 0.10)
+    cuff_dark.roughness = 0.80
+    cuff_dark.normal_enabled = true
+    cuff_dark.normal_texture = _fabric_normal_tex
+    cuff_dark.normal_scale = 0.55
+
+    var stripe_white := StandardMaterial3D.new()
+    stripe_white.albedo_color = Color(0.92, 0.94, 0.96)
+    stripe_white.roughness = 0.65
+    stripe_white.normal_enabled = true
+    stripe_white.normal_texture = _fabric_normal_tex
+    stripe_white.normal_scale = 0.35
 
     for side in [-1, 1]:
-        var upper := _make_arm_segment(0.056, 0.048, suit_navy)
-        var elbow := MeshInstance3D.new()
-        var sph := SphereMesh.new()
-        sph.radius = 0.049
-        sph.height = 0.098
-        sph.radial_segments = 16
-        sph.rings = 10
-        sph.material = suit_white
-        elbow.mesh = sph
-        var fore := _make_arm_segment(0.046, 0.036, suit_red)
+        var upper := _make_capsule_segment(0.056, suit_navy)
+        var fore := _make_capsule_segment(0.044, suit_red)
 
         var stripe := MeshInstance3D.new()
-        var st_m := CylinderMesh.new()
-        st_m.top_radius = 0.040
-        st_m.bottom_radius = 0.043
-        st_m.height = 0.045
-        st_m.radial_segments = 16
-        st_m.material = suit_white
-        stripe.mesh = st_m
-        stripe.position = Vector3(0.0, 0.08, 0.0)
+        var stm := CylinderMesh.new()
+        stm.top_radius = 0.0455
+        stm.bottom_radius = 0.0455
+        stm.height = 0.16
+        stm.radial_segments = 24
+        stm.material = stripe_white
+        stripe.mesh = stm
+        stripe.position = Vector3(0.0, 0.06, 0.0)
         fore.add_child(stripe)
 
+        var cuff := MeshInstance3D.new()
+        var cm := CylinderMesh.new()
+        cm.top_radius = 0.040
+        cm.bottom_radius = 0.043
+        cm.height = 0.055
+        cm.radial_segments = 24
+        cm.material = cuff_dark
+        cuff.mesh = cm
+
         add_child(upper)
-        add_child(elbow)
         add_child(fore)
+        add_child(cuff)
 
         if side < 0:
             _l_upper_arm = upper
-            _l_elbow = elbow
             _l_forearm = fore
+            _l_cuff = cuff
         else:
             _r_upper_arm = upper
-            _r_elbow = elbow
             _r_forearm = fore
+            _r_cuff = cuff
 
 
-func _make_arm_segment(r_start: float, r_end: float, mat: StandardMaterial3D) -> MeshInstance3D:
+func _make_capsule_segment(radius: float, mat: StandardMaterial3D) -> MeshInstance3D:
     var mi := MeshInstance3D.new()
-    var cm := CylinderMesh.new()
-    cm.top_radius = r_end
-    cm.bottom_radius = r_start
-    cm.height = 1.0
-    cm.radial_segments = 18
-    cm.material = mat
-    mi.mesh = cm
+    var cap := CapsuleMesh.new()
+    cap.radius = radius
+    cap.height = 1.0
+    cap.radial_segments = 24
+    cap.rings = 10
+    cap.material = mat
+    mi.mesh = cap
     return mi
 
 
-func _place_segment(seg: MeshInstance3D, a: Vector3, b: Vector3) -> void:
+func _place_segment(seg: MeshInstance3D, a: Vector3, b: Vector3, pad: float = 0.04) -> void:
     var diff: Vector3 = b - a
-    var length: float = maxf(0.01, diff.length())
+    var length: float = maxf(0.02, diff.length())
     var dir: Vector3 = diff / length
     var up_ref: Vector3 = Vector3.FORWARD if absf(dir.dot(Vector3.UP)) > 0.96 else Vector3.UP
     var x_axis: Vector3 = up_ref.cross(dir).normalized()
     var z_axis: Vector3 = x_axis.cross(dir).normalized()
     seg.transform = Transform3D(
-        Basis(x_axis, dir * length, z_axis),
+        Basis(x_axis, dir * (length + pad), z_axis),
         (a + b) * 0.5
     )
 
@@ -246,8 +353,8 @@ func _place_segment(seg: MeshInstance3D, a: Vector3, b: Vector3) -> void:
 func _update_arms() -> void:
     if _left_wrist_marker == null or _right_wrist_marker == null:
         return
-    var l_shoulder := Vector3(-0.26, 0.56, 0.36)
-    var r_shoulder := Vector3(0.26, 0.56, 0.36)
+    var l_shoulder := Vector3(-0.27, 0.56, 0.36)
+    var r_shoulder := Vector3(0.27, 0.56, 0.36)
 
     var l_wrist: Vector3 = to_local(_left_wrist_marker.global_position)
     var r_wrist: Vector3 = to_local(_right_wrist_marker.global_position)
@@ -255,13 +362,15 @@ func _update_arms() -> void:
     var l_elbow: Vector3 = (l_shoulder + l_wrist) * 0.5 + Vector3(-0.085, -0.095, 0.03)
     var r_elbow: Vector3 = (r_shoulder + r_wrist) * 0.5 + Vector3(0.085, -0.095, 0.03)
 
-    _place_segment(_l_upper_arm, l_shoulder, l_elbow)
-    _l_elbow.position = l_elbow
-    _place_segment(_l_forearm, l_elbow, l_wrist)
+    _place_segment(_l_upper_arm, l_shoulder, l_elbow, 0.08)
+    _place_segment(_l_forearm, l_elbow, l_wrist, 0.06)
+    _l_cuff.position = l_wrist
+    _l_cuff.basis = _l_forearm.basis.orthonormalized()
 
-    _place_segment(_r_upper_arm, r_shoulder, r_elbow)
-    _r_elbow.position = r_elbow
-    _place_segment(_r_forearm, r_elbow, r_wrist)
+    _place_segment(_r_upper_arm, r_shoulder, r_elbow, 0.08)
+    _place_segment(_r_forearm, r_elbow, r_wrist, 0.06)
+    _r_cuff.position = r_wrist
+    _r_cuff.basis = _r_forearm.basis.orthonormalized()
 
 
 func _build_steering_dash_telemetry() -> void:
@@ -273,10 +382,12 @@ func _build_steering_dash_telemetry() -> void:
     for i in range(10):
         var led := MeshInstance3D.new()
         var qm := QuadMesh.new()
-        qm.size = Vector2(0.0085, 0.0055)
+        qm.size = Vector2(0.0086, 0.0056)
         var lm := StandardMaterial3D.new()
         lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-        lm.albedo_color = Color(0.08, 0.14, 0.20)
+        lm.albedo_color = Color(0.06, 0.12, 0.18)
+        lm.emission_enabled = false
+        lm.emission_energy_multiplier = 2.6
         qm.material = lm
         led.mesh = qm
         led.position = Vector3(-0.049 + float(i) * 0.0109, 0.0255, 0.0)
@@ -286,9 +397,9 @@ func _build_steering_dash_telemetry() -> void:
     _dash_speed_label = Label3D.new()
     _dash_speed_label.position = Vector3(0.0, 0.004, 0.001)
     _dash_speed_label.text = "00"
-    _dash_speed_label.font_size = 76
+    _dash_speed_label.font_size = 78
     _dash_speed_label.pixel_size = 0.00042
-    _dash_speed_label.modulate = Color(0.04, 0.09, 0.14)
+    _dash_speed_label.modulate = Color(0.03, 0.08, 0.13)
     _dash_speed_label.outline_size = 0
     dash_root.add_child(_dash_speed_label)
 
@@ -297,7 +408,7 @@ func _build_steering_dash_telemetry() -> void:
     kmh_sub.text = "KM/H"
     kmh_sub.font_size = 24
     kmh_sub.pixel_size = 0.00032
-    kmh_sub.modulate = Color(0.05, 0.15, 0.22)
+    kmh_sub.modulate = Color(0.04, 0.14, 0.21)
     kmh_sub.outline_size = 0
     dash_root.add_child(kmh_sub)
 
@@ -329,6 +440,33 @@ func _build_steering_dash_telemetry() -> void:
     _dash_delta_label.modulate = Color(0.95, 0.98, 1.0)
     _dash_delta_label.outline_size = 0
     dash_root.add_child(_dash_delta_label)
+
+
+func _build_spark_fx() -> void:
+    _spark_particles = CPUParticles3D.new()
+    _spark_particles.emitting = false
+    _spark_particles.one_shot = true
+    _spark_particles.explosiveness = 0.92
+    _spark_particles.amount = 18
+    _spark_particles.lifetime = 0.35
+    _spark_particles.direction = Vector3(0.0, 0.6, 1.0)
+    _spark_particles.spread = 65.0
+    _spark_particles.initial_velocity_min = 3.0
+    _spark_particles.initial_velocity_max = 7.5
+    _spark_particles.gravity = Vector3(0.0, -9.8, 0.0)
+    _spark_particles.position = Vector3(0.0, 0.24, -0.82)
+
+    var smat := StandardMaterial3D.new()
+    smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    smat.albedo_color = Color(1.0, 0.78, 0.24)
+    smat.emission_enabled = true
+    smat.emission = Color(1.0, 0.65, 0.16)
+    smat.emission_energy_multiplier = 3.4
+    var qm := BoxMesh.new()
+    qm.size = Vector3(0.02, 0.02, 0.09)
+    qm.material = smat
+    _spark_particles.mesh = qm
+    add_child(_spark_particles)
 
 
 func calibrate_gyro() -> void:
@@ -460,6 +598,9 @@ func _apply_physics(delta: float) -> void:
             var impact: float = clampf(prev_speed / max_speed, 0.15, 1.0)
             if prev_speed > 2.5:
                 wall_hit.emit(impact)
+                if _spark_particles != null:
+                    _spark_particles.global_position = col.get_position() + Vector3(0.0, 0.15, 0.0)
+                    _spark_particles.restart()
                 _hit_cooldown = 0.28
 
     forward_vel = velocity.dot(forward_dir)
@@ -493,14 +634,19 @@ func _update_visuals(delta: float) -> void:
     var lit_count: int = roundi(current_rpm_ratio * 10.0)
     for i in range(_rpm_led_mats.size()):
         if i < lit_count:
+            var c: Color
             if i < 4:
-                _rpm_led_mats[i].albedo_color = Color(0.12, 0.92, 0.30)
+                c = Color(0.14, 0.94, 0.34)
             elif i < 7:
-                _rpm_led_mats[i].albedo_color = Color(0.98, 0.84, 0.08)
+                c = Color(0.98, 0.84, 0.10)
             else:
-                _rpm_led_mats[i].albedo_color = Color(0.98, 0.16, 0.16)
+                c = Color(0.98, 0.16, 0.16)
+            _rpm_led_mats[i].albedo_color = c
+            _rpm_led_mats[i].emission_enabled = true
+            _rpm_led_mats[i].emission = c
         else:
-            _rpm_led_mats[i].albedo_color = Color(0.08, 0.16, 0.24)
+            _rpm_led_mats[i].albedo_color = Color(0.06, 0.12, 0.18)
+            _rpm_led_mats[i].emission_enabled = false
 
     if lap_timer != null:
         if _dash_lap_label != null:
