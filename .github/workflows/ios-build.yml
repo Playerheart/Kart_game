@@ -1,10 +1,10 @@
-name: Build Unsigned iOS IPA (Godot 4)
+name: Build Unsigned iOS IPA (Godot 4 + Blender)
 
 on:
-  workflow_dispatch: # Запуск вручную по кнопке в GitHub Actions
+  workflow_dispatch: # Запуск вручную в GitHub Actions
 
 permissions:
-  contents: write # Необходимо для создания Pre-release и загрузки .ipa
+  contents: write # Для создания Pre-release и загрузки .ipa
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-ios:
-    name: Export Godot 4 & Package Unsigned IPA
+    name: Blender Assets + Godot 4 + Unsigned iOS IPA
     runs-on: macos-latest
     timeout-minutes: 45
 
@@ -22,25 +22,54 @@ jobs:
         with:
           lfs: true
 
-      - name: Generate placeholder iOS icons (all sizes)
+      - name: Generate iOS icons (checkered motorsport)
         run: |
           mkdir -p icons
           python3 -c "
           import zlib, struct
-          def make_png(path, w, h, r, g, b):
-              raw = b''.join(b'\x00' + bytes([r, g, b]) * w for _ in range(h))
+          def make_png(path, s):
+              rows = []
+              for y in range(s):
+                  row = bytearray([0])
+                  ny = y / s
+                  for x in range(s):
+                      nx = x / s
+                      if ny < 0.22 or ny > 0.78:
+                          cell = (int(nx * 8) + int(ny * 8)) % 2
+                          r, g, b = (235, 240, 245) if cell == 0 else (20, 24, 30)
+                      elif 0.42 < ny < 0.58 and 0.14 < nx < 0.86:
+                          r, g, b = (25, 204, 255)
+                      else:
+                          r, g, b = (205, 32, 36)
+                      row.extend([r, g, b])
+                  rows.append(bytes(row))
+              raw = b''.join(rows)
               def chunk(t, d):
                   return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
               with open(path, 'wb') as f:
                   f.write(b'\x89PNG\r\n\x1a\n' +
-                          chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) +
+                          chunk(b'IHDR', struct.pack('>IIBBBBB', s, s, 8, 2, 0, 0, 0)) +
                           chunk(b'IDAT', zlib.compress(raw)) +
                           chunk(b'IEND', b''))
-          for s in [20, 29, 40, 58, 60, 76, 80, 87, 114, 120, 152, 167, 180, 1024]:
-              make_png(f'icons/icon_{s}.png', s, s, 210, 30, 30)
+          for sz in [20, 29, 40, 58, 60, 76, 80, 87, 114, 120, 152, 167, 180, 1024]:
+              make_png(f'icons/icon_{sz}.png', sz)
           "
 
-      - name: Download Godot 4 & iOS Export Templates
+      - name: Install Blender & Generate GLB 3D Assets
+        run: |
+          set -o pipefail
+          mkdir -p build models
+          if ! command -v blender &> /dev/null && [ ! -x "/Applications/Blender.app/Contents/MacOS/Blender" ]; then
+            echo "Installing Blender via Homebrew..."
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install --cask blender 2>&1 | tee build/blender_install.log
+          fi
+          BLENDER_BIN=$(command -v blender || echo "/Applications/Blender.app/Contents/MacOS/Blender")
+          echo "Using Blender: $BLENDER_BIN"
+          "$BLENDER_BIN" --version
+          "$BLENDER_BIN" --background --factory-startup --python-exit-code 1 --python tools/generate_kart_assets.py 2>&1 | tee build/blender.log
+          ls -lh models/
+
+      - name: Download Godot 4.3 & iOS Export Templates
         run: |
           GODOT_VERSION="4.3-stable"
           echo "Downloading Godot ${GODOT_VERSION}..."
@@ -56,6 +85,18 @@ jobs:
           mv templates/* "$HOME/Library/Application Support/Godot/export_templates/4.3.stable/"
           rm -rf templates templates.tpz
 
+      - name: Import Assets & Smoke-Test GDScript
+        run: |
+          set -o pipefail
+          mkdir -p build
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --import --quit 2>&1 | tee build/import.log
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --quit-after 3 2>&1 | tee build/smoke.log || true
+
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script|Could not preload" build/import.log build/smoke.log; then
+            echo "::error::GDScript parse or load error detected!"
+            exit 1
+          fi
+
       - name: Export iOS Xcode Project
         run: |
           set -o pipefail
@@ -69,11 +110,10 @@ jobs:
           cd build/iOS
 
           if [ ! -d "KartPOV.xcodeproj" ]; then
-            echo "::error::Xcode project KartPOV.xcodeproj not found! Check build/godot.log"
+            echo "::error::Xcode project KartPOV.xcodeproj not found!"
             exit 1
           fi
 
-          echo "=== Checking project.pbxproj ==="
           plutil -lint KartPOV.xcodeproj/project.pbxproj || true
           sed -i '' 's/DEVELOPMENT_TEAM = ;/DEVELOPMENT_TEAM = "";/g' KartPOV.xcodeproj/project.pbxproj || true
 
@@ -103,20 +143,15 @@ jobs:
           mkdir -p build
           touch build/errors.txt
 
-          if [ -f build/godot.log ]; then
-            echo "=== GODOT LOG (Errors & Tail) ===" >> build/errors.txt
-            tail -n 60 build/godot.log >> build/errors.txt
-          fi
+          for f in build/blender.log build/import.log build/smoke.log build/godot.log build/xcode.log; do
+            if [ -f "$f" ]; then
+              echo "=== $f ===" >> build/errors.txt
+              grep -iE "error|traceback|failed|exception|unable to read|reason:" "$f" | tail -n 40 >> build/errors.txt || tail -n 30 "$f" >> build/errors.txt
+              echo "" >> build/errors.txt
+            fi
+          done
 
-          if [ -f build/xcode.log ]; then
-            echo "" >> build/errors.txt
-            echo "=== XCODE LOG (Errors & Tail) ===" >> build/errors.txt
-            grep -iE "error:|fatal error:|reason:|BUILD FAILED|unable to read" build/xcode.log | tail -n 60 >> build/errors.txt || tail -n 60 build/xcode.log >> build/errors.txt
-          fi
-
-          echo "=== ERRORS SUMMARY ==="
           cat build/errors.txt
-
           echo "### 🚨 Ошибки сборки" >> $GITHUB_STEP_SUMMARY
           printf '\x60\x60\x60text\n' >> $GITHUB_STEP_SUMMARY
           cat build/errors.txt >> $GITHUB_STEP_SUMMARY
@@ -143,6 +178,6 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: KartPOV v1.0.${{ github.run_number }}
-          body: "Автоматическая сборка unsigned iOS IPA (Godot 4.3)."
+          body: "Indoor Karting POV — Blender .glb assets + RR3 HUD + Settings + Gyro/Slider controls (Godot 4.3)."
           prerelease: true
           files: build/iOS/KartPOV_Unsigned.ipa
