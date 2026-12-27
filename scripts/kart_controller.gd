@@ -99,6 +99,8 @@ var _hit_cooldown: float = 0.0
 var _gyro_zero: float = 0.0
 var _gyro_ready: bool = false
 var _wheel_bump_phase: float = 0.0
+var _l_elbow_smooth: Vector3 = Vector3(-0.27, 0.30, -0.06)
+var _r_elbow_smooth: Vector3 = Vector3(0.27, 0.30, -0.06)
 
 # --- Узлы рига ---
 var _wheel_mount: Node3D
@@ -463,8 +465,8 @@ func _build_driver_rig() -> void:
 func _solve_two_bone_ik(root: Vector3, target: Vector3, len_a: float, len_b: float, pole_hint: Vector3) -> Vector3:
 	var to_target: Vector3 = target - root
 	var raw_dist: float = to_target.length()
-	var min_dist: float = maxf(0.02, absf(len_a - len_b) + 0.01)
-	var max_dist: float = maxf(min_dist + 0.01, (len_a + len_b) - 0.004)
+	var min_dist: float = maxf(0.02, absf(len_a - len_b) + 0.015)
+	var max_dist: float = maxf(min_dist + 0.01, (len_a + len_b) - 0.006)
 	var dist: float = clampf(raw_dist, min_dist, max_dist)
 	var dir: Vector3 = to_target / maxf(0.0001, raw_dist)
 
@@ -488,8 +490,14 @@ func _place_limb_segment(seg: Node3D, a: Vector3, b: Vector3, pole_up: Vector3, 
 	var length: float = maxf(0.04, diff.length())
 	var forward_dir: Vector3 = diff / length
 	var z_axis: Vector3 = -forward_dir
-	var up_ref: Vector3 = pole_up if absf(z_axis.dot(pole_up)) < 0.95 else Vector3.RIGHT
-	var x_axis: Vector3 = up_ref.cross(z_axis).normalized()
+
+	# Стабильная ось без скручивания: проецируем опорный вектор на плоскость, перпендикулярную z_axis
+	var ref_up: Vector3 = pole_up - z_axis * pole_up.dot(z_axis)
+	if ref_up.length_squared() < 0.0025:
+		ref_up = Vector3.FORWARD - z_axis * Vector3.FORWARD.dot(z_axis)
+	ref_up = ref_up.normalized()
+
+	var x_axis: Vector3 = ref_up.cross(z_axis).normalized()
 	var y_axis: Vector3 = z_axis.cross(x_axis).normalized()
 	seg.transform = Transform3D(
 		Basis(x_axis, y_axis, z_axis * (length / rest_len)),
@@ -538,18 +546,27 @@ func _update_driver_ik() -> void:
 	var l_wrist: Vector3 = col_xform * (GRIP_OFFSET_L + WRIST_MARKER_L)
 	var r_wrist: Vector3 = col_xform * (GRIP_OFFSET_R + WRIST_MARKER_R)
 
-	var reach_l: float = clampf(-l_wrist.z - 0.16, 0.0, 0.09)
-	var reach_r: float = clampf(-r_wrist.z - 0.16, 0.0, 0.09)
-	var l_shoulder: Vector3 = Vector3(-0.215 + sway_x, 0.475, 0.125 + sway_z - reach_l * 0.55)
-	var r_shoulder: Vector3 = Vector3(0.215 + sway_x, 0.475, 0.125 + sway_z - reach_r * 0.55)
+	# Мягкий вынос плеч без провала за корпус при сильном повороте руля
+	var reach_l: float = clampf(-l_wrist.z - 0.16, 0.0, 0.065)
+	var reach_r: float = clampf(-r_wrist.z - 0.16, 0.0, 0.065)
+	var l_shoulder: Vector3 = Vector3(-0.215 + sway_x, 0.475, 0.125 + sway_z - reach_l * 0.45)
+	var r_shoulder: Vector3 = Vector3(0.215 + sway_x, 0.475, 0.125 + sway_z - reach_r * 0.45)
 
-	var l_elbow: Vector3 = _solve_two_bone_ik(l_shoulder, l_wrist, UPPER_ARM_LEN, FOREARM_LEN, Vector3(-0.85, -0.50, 0.24))
-	var r_elbow: Vector3 = _solve_two_bone_ik(r_shoulder, r_wrist, UPPER_ARM_LEN, FOREARM_LEN, Vector3(0.85, -0.50, 0.24))
+	# Динамический полюс локтя: держит локти вниз-наружу и не даёт им «выворачиваться» при вывороте
+	var l_pole := Vector3(-0.72 + clampf(l_wrist.x * 0.4, -0.25, 0.15), -0.68, 0.28 + clampf(l_wrist.z * 0.3, -0.15, 0.15))
+	var r_pole := Vector3(0.72 + clampf(r_wrist.x * 0.4, -0.15, 0.25), -0.68, 0.28 + clampf(r_wrist.z * 0.3, -0.15, 0.15))
 
-	_place_limb_segment(_l_upper_arm, l_shoulder, l_elbow, Vector3.UP, UPPER_ARM_LEN)
-	_place_limb_segment(_l_forearm, l_elbow, l_wrist, Vector3.UP, FOREARM_LEN)
-	_place_limb_segment(_r_upper_arm, r_shoulder, r_elbow, Vector3.UP, UPPER_ARM_LEN)
-	_place_limb_segment(_r_forearm, r_elbow, r_wrist, Vector3.UP, FOREARM_LEN)
+	var l_elbow_target: Vector3 = _solve_two_bone_ik(l_shoulder, l_wrist, UPPER_ARM_LEN, FOREARM_LEN, l_pole)
+	var r_elbow_target: Vector3 = _solve_two_bone_ik(r_shoulder, r_wrist, UPPER_ARM_LEN, FOREARM_LEN, r_pole)
+
+	var elbow_alpha: float = clampf(get_physics_process_delta_time() * 24.0, 0.0, 1.0)
+	_l_elbow_smooth = _l_elbow_smooth.lerp(l_elbow_target, elbow_alpha)
+	_r_elbow_smooth = _r_elbow_smooth.lerp(r_elbow_target, elbow_alpha)
+
+	_place_limb_segment(_l_upper_arm, l_shoulder, _l_elbow_smooth, Vector3.UP, UPPER_ARM_LEN)
+	_place_limb_segment(_l_forearm, _l_elbow_smooth, l_wrist, Vector3.UP, FOREARM_LEN)
+	_place_limb_segment(_r_upper_arm, r_shoulder, _r_elbow_smooth, Vector3.UP, UPPER_ARM_LEN)
+	_place_limb_segment(_r_forearm, _r_elbow_smooth, r_wrist, Vector3.UP, FOREARM_LEN)
 
 	if _gas_pedal != null:
 		_gas_pedal.rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESS_DEG, _throttle_smooth))
@@ -743,6 +760,8 @@ func reset_to_start() -> void:
 	_throttle_smooth = 0.0
 	_brake_smooth = 0.0
 	_wheel_bump_phase = 0.0
+	_l_elbow_smooth = Vector3(-0.27, 0.30, -0.06)
+	_r_elbow_smooth = Vector3(0.27, 0.30, -0.06)
 	_engine_rpm = engine_idle_rpm
 	_clutch_lock = 0.0
 	current_rpm_ratio = 0.10
@@ -863,20 +882,17 @@ func _apply_physics(delta: float) -> void:
 	_engine_rpm = lerpf(_engine_rpm, clampf(target_rpm, engine_idle_rpm, engine_max_rpm + 90.0), clampf(delta * 8.5, 0.0, 1.0))
 	_clutch_lock = clampf((_engine_rpm - clutch_engage_rpm) / maxf(1.0, clutch_lock_rpm - clutch_engage_rpm), 0.0, 1.0)
 
-	# Тяга двигателя вперёд + активное гашение отката / заднего хода при нажатии ГАЗ
 	if eff_throttle > 0.01:
 		var eng_tq: float = _gx270_torque_curve(_engine_rpm)
 		var wheel_force: float = (eng_tq * final_ratio / REAR_WHEEL_RADIUS) * eff_throttle * lerpf(0.55, 1.0, _clutch_lock) * drivetrain_boost
 		var gov_fade: float = clampf(1.0 - pow(clampf(forward_vel / maxf(1.0, max_speed), 0.0, 1.0), 4.0), 0.0, 1.0)
 		var thrust_accel: float = (wheel_force * gov_fade / mass_safe) * delta
 		if forward_vel < -0.05:
-			# Быстро гасим задний ход/откат и даём сцеплению подхватить тягу вперёд
 			var rollback_catch_accel: float = maxf(thrust_accel * 1.65, 11.5 * eff_throttle * delta)
 			forward_vel = minf(forward_vel + rollback_catch_accel, 0.35)
 		else:
 			forward_vel += thrust_accel
 
-	# Задний гидравлический дисковый тормоз, анти-откат и реверс
 	_rear_locked = false
 	if _brake_smooth > 0.01:
 		if forward_vel > 0.35:
@@ -891,13 +907,10 @@ func _apply_physics(delta: float) -> void:
 			if forward_vel < 0.0:
 				forward_vel = 0.0
 		elif forward_vel < -0.15:
-			# Тормоз гасит движение назад быстрее, чем пассивный накат
 			forward_vel = move_toward(forward_vel, 0.0, 9.5 * _brake_smooth * delta)
 		elif throttle_input <= 0.05:
-			# Медленный контролируемый задний ход только с околонулевой скорости
 			forward_vel = maxf(forward_vel - 2.6 * _brake_smooth * delta, -3.2)
 
-	# Сопротивление качению и аэродинамика
 	var roll_n: float = mass_safe * _gravity * rolling_resistance_coeff
 	var engine_drag_n: float = 28.0 * _clutch_lock if eff_throttle <= 0.02 else 0.0
 	var aero_n: float = aero_drag_factor * forward_vel * absf(forward_vel)
