@@ -7,17 +7,6 @@ Coordinate convention (Blender -> glTF/Godot with export_yup=True):
   Blender +X -> Godot +X (Right)
   Blender +Y -> Godot -Z (Forward)
   Blender +Z -> Godot +Y (Up)
-
-Exact shared rigging constants (used by scripts/kart_controller.gd):
-  Steering column top hub (Godot): (0.0, 0.480, -0.290)
-  Steering column bottom (Godot):  (0.0, 0.170, -0.650) -> pitch -40.732 deg, len 0.4751 m
-  Pitman ears in wheel-space:      (+/-0.030, -0.042, -0.455)
-  Front axle centers (Godot):      (+/-0.490, 0.135, -0.700), R = 0.135 m
-  Rear axle centers (Godot):       (+/-0.520, 0.145, +0.360), R = 0.145 m
-  Knuckle ball-joint (local):      (-/+0.070, +0.017, +0.085) -> world (+/-0.420, 0.152, -0.615)
-  Tie-rod nominal length:          0.390 m along Godot Z (Blender Y)
-  Pedal hinges (Godot):            (+/-0.165, 0.085, -0.845)
-  Driver segment lengths:          upper_arm=0.29, forearm=0.26, thigh=0.43, shin=0.41 (Godot -Z)
 """
 
 import array
@@ -28,7 +17,8 @@ import bpy
 import bmesh
 from mathutils import Matrix, Vector
 
-OUT_DIR = os.path.abspath("models")
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+OUT_DIR = os.path.join(PROJECT_ROOT, "models")
 os.makedirs(OUT_DIR, exist_ok=True)
 _TEMP_FILES = []
 
@@ -122,14 +112,6 @@ def make_carbon_texture(name="TexCarbon", size=128):
 
 
 def make_slick_tire_texture(name="TexSlickTire", width=512, height=256):
-    """
-    UV layout:
-      U (x) = circumference 0..1
-      V (y) = profile cross-section 0..1
-        0.00..0.24: outer sidewall (rotation stencil marks at opposite arcs)
-        0.24..0.76: slick contact patch (dusty worn center + chalk wear ticks)
-        0.76..1.00: inner sidewall (rotation stencil marks)
-    """
     buf = array.array("f", [0.0] * (width * height * 4))
     for y in range(height):
         v = y / float(height - 1)
@@ -141,13 +123,11 @@ def make_slick_tire_texture(name="TexSlickTire", width=512, height=256):
             streak = 0.018 * math.sin(v * 78.0 + 0.4 * math.sin(ang * 5.0))
 
             if dist_center < 0.25:
-                # Contact patch: worn dusty charcoal middle, darker glossy shoulders
                 wear = max(0.0, 1.0 - dist_center / 0.21)
                 base = 0.068 + 0.068 * wear + streak + micro
                 r = base * 1.02
                 g = base * 0.99
                 b = base * 0.95
-                # Subtle bright rubber chalk/rotation tick bars on shoulders so spin reads fast
                 in_edge = 0.195 < dist_center < 0.238
                 if in_edge:
                     for tick_u in (0.0, 0.25, 0.50, 0.75):
@@ -155,13 +135,11 @@ def make_slick_tire_texture(name="TexSlickTire", width=512, height=256):
                         if du < 0.014:
                             r, g, b = 0.72, 0.68, 0.42
                             break
-                # Faint longitudinal rubber grain mold lines
                 if abs(dist_center - 0.10) < 0.006 or abs(dist_center - 0.03) < 0.004:
                     r *= 0.72
                     g *= 0.72
                     b *= 0.72
             else:
-                # Sidewalls: satin dark rubber + bright dual yellow/white arc brand decals
                 r = 0.052 + micro * 0.6
                 g = 0.054 + micro * 0.6
                 b = 0.060 + micro * 0.6
@@ -170,7 +148,6 @@ def make_slick_tire_texture(name="TexSlickTire", width=512, height=256):
                     for arc_c, col in ((0.18, (0.92, 0.93, 0.95)), (0.68, (0.95, 0.78, 0.12))):
                         du = abs(((u - arc_c + 0.5) % 1.0) - 0.5)
                         if du < 0.095:
-                            # Segmented stencil lettering feel
                             seg_block = int((u * 80.0)) % 3 != 0
                             if seg_block or 0.42 < sw < 0.50:
                                 r, g, b = col
@@ -325,7 +302,7 @@ def export_selected_glb(filename, objects):
         export_materials="EXPORT",
     )
     tris = sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in objects if o.type == "MESH")
-    print(f"[ASSETS] Exported {filename} ({tris} base tris, {len(objects)} objs)")
+    print(f"[ASSETS] Exported {out_path} ({tris} base tris, {len(objects)} objs)")
 
 
 def add_tube_between(bm, p0, p1, r0, r1, segments=16, cap=True, uv_scale_u=1.0, uv_scale_v=1.0):
@@ -398,7 +375,6 @@ def add_sphere(bm, center, radius, scale_xyz=(1.0, 1.0, 1.0), u_segs=16, v_segs=
 
 
 def add_lathe_profile(bm, profile, segs, axis="X", assign_tire_uv=False):
-    """Revolves 2D profile [(axial, radius), ...] around chosen axis."""
     uv_layer = get_uv_layer(bm)
     rings = []
     for ax, r in profile:
@@ -450,7 +426,6 @@ def add_lathe_profile(bm, profile, segs, axis="X", assign_tire_uv=False):
 
 
 def add_swept_band(bm, pts_xy, z_bot, z_top, thickness, closed=True):
-    """Extrudes a thick rounded bumper band around a planar XY polyline."""
     n = len(pts_xy)
     cx = sum(p[0] for p in pts_xy) / n
     cy = sum(p[1] for p in pts_xy) / n
@@ -471,8 +446,8 @@ def add_swept_band(bm, pts_xy, z_bot, z_top, thickness, closed=True):
     ]
     for i in range(n):
         p_cur = Vector((pts_xy[i][0], pts_xy[i][1], 0.0))
-        p_prv = Vector((pts_xy[(i - 1) % n][0], pts_xy[(i - 1) % n][1], 0.0)) if (closed or i > 0) else p_cur
         p_nxt = Vector((pts_xy[(i + 1) % n][0], pts_xy[(i + 1) % n][1], 0.0)) if (closed or i < n - 1) else p_cur
+        p_prv = Vector((pts_xy[(i - 1) % n][0], pts_xy[(i - 1) % n][1], 0.0)) if (closed or i > 0) else p_cur
         tang = p_nxt - p_prv
         if tang.length < 1e-5:
             tang = Vector((1.0, 0.0, 0.0))
@@ -499,7 +474,6 @@ def add_swept_band(bm, pts_xy, z_bot, z_top, thickness, closed=True):
 
 
 def add_lofted_tube(bm, sections, uv_scale_u=1.0, uv_scale_v=1.0, cap_start=True, cap_end=True):
-    """Lofts closed rings along an anatomical profile (used for arms, legs, sneakers)."""
     uv_layer = get_uv_layer(bm)
     rings = []
     for sec in sections:
@@ -527,7 +501,6 @@ def add_lofted_tube(bm, sections, uv_scale_u=1.0, uv_scale_v=1.0, cap_start=True
 
 
 def build_steering_wheel():
-    """Ergonomic flat-top/bottom kart wheel + open 3-spoke anodized hub + compact MyChron dash."""
     clear_scene()
     tex_carbon = make_carbon_texture("TexCarbonDash")
     mat_grip = make_mat("WheelGrip", (0.042, 0.045, 0.052), metallic=0.0, roughness=0.78)
@@ -562,12 +535,10 @@ def build_steering_wheel():
             z = 0.110 + (z - 0.110) * 0.34
         elif z < -0.106:
             z = -0.106 + (z + 0.106) * 0.36
-        # Slight ergonomic forward dish at grip zone
         y = -0.008 * (math.cos(theta) ** 2)
         return Vector((x, y, z))
 
     def tube_radius_at(theta):
-        # Thicker 9/3 bolsters + slight thumb rests at ~10 and 2 o'clock
         c = math.cos(theta)
         deg = math.degrees(theta % (2.0 * math.pi))
         bolster = 0.0032 * (c ** 4)
@@ -610,53 +581,42 @@ def build_steering_wheel():
                 nj = (j + 1) % minor_segs
                 target_bm.faces.new((v0[j], v1[j], v1[nj], v0[nj]))
 
-    # Open 3-spoke anodized center plate & hub (clearly visible beneath MyChron dash!)
     bm_hub = bmesh.new()
     add_rounded_box(bm_hub, Vector((-0.092, 0.008, -0.022)), (0.128, 0.008, 0.032), 0.003, 2)
     add_rounded_box(bm_hub, Vector((0.092, 0.008, -0.022)), (0.128, 0.008, 0.032), 0.003, 2)
     add_tube_between(bm_hub, Vector((-0.032, 0.008, -0.030)), Vector((-0.044, 0.008, -0.116)), 0.013, 0.012, 12)
     add_tube_between(bm_hub, Vector((0.032, 0.008, -0.030)), Vector((0.044, 0.008, -0.116)), 0.013, 0.012, 12)
     add_rounded_box(bm_hub, Vector((0.0, 0.008, -0.068)), (0.068, 0.008, 0.022), 0.002, 1)
-    # Center boss flange joining to steering_column.glb at (0,0,0)
     add_tube_between(bm_hub, Vector((0.0, -0.002, -0.022)), Vector((0.0, 0.056, -0.022)), 0.040, 0.030, 28)
 
     bm_alu = bmesh.new()
-    # Center shaft retaining ring + bracket holding MyChron above hub
     add_tube_between(bm_alu, Vector((0.0, -0.006, -0.022)), Vector((0.0, 0.003, -0.022)), 0.014, 0.014, 16)
     add_rounded_box(bm_alu, Vector((0.0, -0.008, 0.010)), (0.044, 0.006, 0.046), 0.002, 1)
-    # Subtle lightening bolt rings / collars on lower spoke
     for lx in (-0.018, 0.0, 0.018):
         add_tube_between(bm_alu, Vector((lx, 0.002, -0.068)), Vector((lx, 0.014, -0.068)), 0.0055, 0.0055, 10)
-    # Dash mounting screws
     for bx in (-0.058, 0.058):
         for bz in (0.002, 0.064):
             add_tube_between(bm_alu, Vector((bx, -0.0355, bz)), Vector((bx, -0.0315, bz)), 0.003, 0.003, 8)
 
     bm_red = bmesh.new()
     bm_blue = bmesh.new()
-    # 6 red anodized countersunk hub bolts (inspired by photo!)
     for k in range(6):
         a = k * math.pi / 3.0
         bx, bz = 0.028 * math.cos(a), -0.022 + 0.028 * math.sin(a)
         add_tube_between(bm_red, Vector((bx, -0.005, bz)), Vector((bx, 0.004, bz)), 0.0052, 0.0048, 12)
-    # Thumb pit / menu buttons on spokes + lower corners
     add_tube_between(bm_red, Vector((-0.072, -0.002, -0.022)), Vector((-0.072, 0.010, -0.022)), 0.0068, 0.0068, 14)
     add_tube_between(bm_blue, Vector((0.072, -0.002, -0.022)), Vector((0.072, 0.010, -0.022)), 0.0068, 0.0068, 14)
     add_tube_between(bm_red, Vector((-0.056, -0.0385, 0.008)), Vector((-0.056, -0.030, 0.008)), 0.0052, 0.0052, 12)
     add_tube_between(bm_blue, Vector((0.056, -0.0385, 0.008)), Vector((0.056, -0.030, 0.008)), 0.0052, 0.0052, 12)
 
-    # Compact MyChron 5S style housing with eyebrow glare hood & rubber corner bumpers
     bm_dash = bmesh.new()
     add_rounded_box(bm_dash, Vector((0.0, -0.019, 0.033)), (0.142, 0.024, 0.088), 0.006, 2)
-    # Top anti-glare brow hood
     add_rounded_box(bm_dash, Vector((0.0, -0.036, 0.074)), (0.138, 0.014, 0.010), 0.003, 1)
-    # Frame bezel around screen
     add_rounded_box(bm_dash, Vector((0.0, -0.0325, -0.004)), (0.138, 0.006, 0.011), 0.002, 1)
     add_rounded_box(bm_dash, Vector((-0.064, -0.0325, 0.033)), (0.013, 0.006, 0.080), 0.002, 1)
     add_rounded_box(bm_dash, Vector((0.064, -0.0325, 0.033)), (0.013, 0.006, 0.080), 0.002, 1)
 
     bm_rub = bmesh.new()
-    # Rubber corner caps + coiled lap-sensor cable down hub
     for sx in (-0.068, 0.068):
         add_rounded_box(bm_rub, Vector((sx, -0.019, 0.033)), (0.009, 0.026, 0.068), 0.003, 1)
     cable_pts = [
@@ -668,7 +628,6 @@ def build_steering_wheel():
     for i in range(len(cable_pts) - 1):
         add_tube_between(bm_rub, cable_pts[i], cable_pts[i + 1], 0.0032, 0.0032, 8)
 
-    # Dash screen quad EXACTLY at Godot (0, 0.033, 0.0335), size 0.112 x 0.062, facing driver (-Y Blender -> +Z Godot)
     bm_scr = bmesh.new()
     v0 = bm_scr.verts.new(Vector((-0.056, -0.0335, 0.002)))
     v1 = bm_scr.verts.new(Vector((0.056, -0.0335, 0.002)))
@@ -692,11 +651,6 @@ def build_steering_wheel():
 
 
 def build_steering_column():
-    """
-    Steering shaft & welded pitman arm pivoting WITH the steering wheel around local Z (Godot).
-    Origin (0,0,0) = wheel hub mount. Extends forward along Blender +Y (Godot -Z) for 0.475 m.
-    Pitman ears sit at Blender (+/-0.030, +0.455, -0.042) -> Godot (+/-0.030, -0.042, -0.455).
-    """
     clear_scene()
     mat_steel = make_mat("SteelCol", (0.72, 0.75, 0.80), metallic=0.92, roughness=0.22)
     mat_dark = make_mat("ColAnodized", (0.14, 0.15, 0.18), metallic=0.72, roughness=0.36)
@@ -706,14 +660,10 @@ def build_steering_column():
     bm_dk = bmesh.new()
     bm_br = bmesh.new()
 
-    # Main chrome/steel steering shaft
     add_tube_between(bm_st, Vector((0.0, 0.010, 0.0)), Vector((0.0, 0.482, 0.0)), 0.0115, 0.0115, 20)
-    # Upper spline collar & bearing sleeve
     add_tube_between(bm_dk, Vector((0.0, 0.028, 0.0)), Vector((0.0, 0.095, 0.0)), 0.017, 0.016, 18)
     add_tube_between(bm_dk, Vector((0.0, 0.215, 0.0)), Vector((0.0, 0.265, 0.0)), 0.0185, 0.0185, 18)
-    # Lower bearing seat boss
     add_tube_between(bm_st, Vector((0.0, 0.455, 0.0)), Vector((0.0, 0.492, 0.0)), 0.016, 0.014, 18)
-    # Welded steel pitman arm dropping to ball-joint ears
     add_rounded_box(bm_st, Vector((0.0, 0.455, -0.024)), (0.074, 0.014, 0.048), 0.003, 2)
     add_tube_between(bm_br, Vector((-0.030, 0.455, -0.052)), Vector((-0.030, 0.455, -0.032)), 0.0072, 0.0072, 12)
     add_tube_between(bm_br, Vector((0.030, 0.455, -0.052)), Vector((0.030, 0.455, -0.032)), 0.0072, 0.0072, 12)
@@ -730,7 +680,6 @@ def build_steering_column():
 
 
 def build_tie_rod():
-    """Hexagonal machined aluminum tie-rod, nominal length 0.390 m along Blender Y (Godot Z)."""
     clear_scene()
     mat_alu = make_mat("RodAlu", (0.78, 0.81, 0.85), metallic=0.95, roughness=0.20)
     mat_dark = make_mat("RodJamNut", (0.16, 0.17, 0.20), metallic=0.78, roughness=0.32)
@@ -744,7 +693,6 @@ def build_tie_rod():
     add_tube_between(bm_alu, Vector((0.0, -half_l + 0.024, 0.0)), Vector((0.0, half_l - 0.024, 0.0)), 0.0068, 0.0068, 6)
     add_tube_between(bm_rd, Vector((0.0, -0.045, 0.0)), Vector((0.0, 0.045, 0.0)), 0.0080, 0.0080, 12)
     for s in (-1.0, 1.0):
-        # Jam nut + threaded shank + spherical heim eye
         add_tube_between(bm_dk, Vector((0.0, s * (half_l - 0.032), 0.0)), Vector((0.0, s * (half_l - 0.020), 0.0)), 0.0092, 0.0092, 6)
         add_tube_between(bm_alu, Vector((0.0, s * (half_l - 0.020), 0.0)), Vector((0.0, s * (half_l - 0.006), 0.0)), 0.0052, 0.0052, 10)
         add_tube_between(bm_alu, Vector((0.0, s * half_l, -0.006)), Vector((0.0, s * half_l, 0.006)), 0.011, 0.011, 14)
@@ -760,12 +708,6 @@ def build_tie_rod():
 
 
 def build_steering_knuckle(side_sign, filename):
-    """
-    Steering spindle / upright rotating on Y inside SteerPivot_L/R at wheel center (0,0,0).
-    Kingpin inboard offset: side_sign * (-0.068). Steering arm ball joint:
-      Blender: (-side_sign * 0.070, -0.085, +0.017)
-      Godot:   (-side_sign * 0.070, +0.017, +0.085)
-    """
     clear_scene()
     mat_steel = make_mat("KnuckleSteel", (0.72, 0.75, 0.80), metallic=0.90, roughness=0.25)
     mat_dark = make_mat("KnuckleDark", (0.14, 0.15, 0.18), metallic=0.72, roughness=0.35)
@@ -776,17 +718,13 @@ def build_steering_knuckle(side_sign, filename):
     bm_dk = bmesh.new()
     bm_br = bmesh.new()
 
-    # Stub axle shaft + hub bearing collar
     add_tube_between(bm_st, Vector((inboard, 0.0, 0.0)), Vector((side_sign * 0.032, 0.0, 0.0)), 0.013, 0.012, 16)
-    # Vertical kingpin boss & bolt
     add_tube_between(bm_st, Vector((inboard, 0.0, -0.044)), Vector((inboard, 0.0, 0.044)), 0.016, 0.016, 16)
     add_tube_between(bm_dk, Vector((inboard, 0.0, -0.056)), Vector((inboard, 0.0, 0.056)), 0.0085, 0.0085, 6)
-    # Swept-back steering arm to tie-rod ball joint
     p_kp = Vector((inboard, 0.0, 0.014))
     p_bj = Vector((-side_sign * 0.070, -0.085, 0.017))
     add_tube_between(bm_st, p_kp, p_bj, 0.010, 0.0085, 10)
     add_tube_between(bm_br, p_bj + Vector((0.0, 0.0, -0.012)), p_bj + Vector((0.0, 0.0, 0.012)), 0.007, 0.007, 12)
-    # Lower mounting gusset
     add_rounded_box(bm_dk, Vector((inboard + side_sign * 0.014, 0.0, -0.004)), (0.028, 0.028, 0.042), 0.004, 1)
 
     objs = [
@@ -799,7 +737,6 @@ def build_steering_knuckle(side_sign, filename):
 
 
 def build_kart_wheel_generic(filename, obj_name, radius, half_width, is_rear=False):
-    """48-segment slick kart wheel with tread/sidewall stencil UV map, 5 split spokes, lug nuts & valve stem."""
     clear_scene()
     tex_tire = make_slick_tire_texture("TexSlickTire_" + ("R" if is_rear else "F"))
     mat_tire = make_mat("SlickRubber", (0.12, 0.12, 0.13), metallic=0.0, roughness=0.58, image=tex_tire)
@@ -843,7 +780,6 @@ def build_kart_wheel_generic(filename, obj_name, radius, half_width, is_rear=Fal
     bm_rim = bmesh.new()
     hub_w = hw * 0.52
     add_tube_between(bm_rim, Vector((-hub_w, 0.0, 0.0)), Vector((hub_w, 0.0, 0.0)), rim_r * 0.36, rim_r * 0.36, 24)
-    # 5 split spokes radiating to both inner/outer rim dish
     for k in range(5):
         a = 2.0 * math.pi * k / 5.0
         for s_off in (-0.16, 0.16):
@@ -868,7 +804,6 @@ def build_kart_wheel_generic(filename, obj_name, radius, half_width, is_rear=Fal
                 10,
             )
 
-    # Center locknut + 5 shiny lug nuts on BOTH faces + balance weight
     for sx in (-1.0, 1.0):
         add_tube_between(
             bm_lip,
@@ -890,11 +825,9 @@ def build_kart_wheel_generic(filename, obj_name, radius, half_width, is_rear=Fal
                 0.006,
                 6,
             )
-        # Small bright wheel balance weight clip on rim lip (clear rotation cue!)
         add_rounded_box(bm_lip, Vector((sx * hw * 0.74, rim_r * 0.93, 0.0)), (0.012, 0.010, 0.036), 0.002, 1)
 
     bm_val = bmesh.new()
-    # Brass tire valve stem protruding inside outer dish
     for sx in (-1.0, 1.0):
         add_tube_between(
             bm_val,
@@ -916,9 +849,6 @@ def build_kart_wheel_generic(filename, obj_name, radius, half_width, is_rear=Fal
 
 
 def build_kart_chassis():
-    """
-    High-detail Sodi-style indoor rental kart chassis (no baked steering column, tie-rods, or pedals).
-    """
     clear_scene()
     tex_carbon = make_carbon_texture("TexCarbonChassis")
     mat_bumper = make_mat("BumperBlack", (0.055, 0.058, 0.064), metallic=0.04, roughness=0.52)
@@ -941,107 +871,70 @@ def build_kart_chassis():
     bm_seat = bmesh.new()
     bm_eng = bmesh.new()
 
-    # 1. Full wrap-around molded heavy rubber bumper (signature Sodi rental silhouette!)
     bumper_poly = [
-        (0.0, 1.00),
-        (0.32, 0.985),
-        (0.55, 0.915),
-        (0.645, 0.785),
-        (0.645, 0.560),
-        (0.605, 0.440),
-        (0.625, 0.250),
-        (0.645, -0.180),
-        (0.660, -0.460),
-        (0.625, -0.685),
-        (0.460, -0.765),
-        (0.0, -0.785),
-        (-0.460, -0.765),
-        (-0.625, -0.685),
-        (-0.660, -0.460),
-        (-0.645, -0.180),
-        (-0.625, 0.250),
-        (-0.605, 0.440),
-        (-0.645, 0.560),
-        (-0.645, 0.785),
-        (-0.55, 0.915),
-        (-0.32, 0.985),
+        (0.0, 1.00), (0.32, 0.985), (0.55, 0.915), (0.645, 0.785),
+        (0.645, 0.560), (0.605, 0.440), (0.625, 0.250), (0.645, -0.180),
+        (0.660, -0.460), (0.625, -0.685), (0.460, -0.765), (0.0, -0.785),
+        (-0.460, -0.765), (-0.625, -0.685), (-0.660, -0.460), (-0.645, -0.180),
+        (-0.625, 0.250), (-0.605, 0.440), (-0.645, 0.560), (-0.645, 0.785),
+        (-0.55, 0.915), (-0.32, 0.985),
     ]
     add_swept_band(bm_bmp, bumper_poly, 0.055, 0.225, 0.088, closed=True)
-    # Recessed front bumper brace straps & corner ribs
     for sx in (-0.38, -0.18, 0.18, 0.38):
         add_rounded_box(bm_bmp, Vector((sx, 0.92, 0.145)), (0.048, 0.12, 0.09), 0.008, 1)
-    # Front inner splash apron behind bumper
     add_rounded_box(bm_bmp, Vector((0.0, 0.935, 0.15)), (0.76, 0.08, 0.12), 0.014, 2)
 
-    # 2. Composite floor pan + raised anti-slip heel grip ribs
     add_rounded_box(bm_flr, Vector((0.0, 0.26, 0.068)), (0.74, 1.32, 0.028), 0.008, 2)
-    add_rounded_box(bm_flr, Vector((0.0, 0.85, 0.125)), (0.52, 0.028, 0.12), 0.006, 1)  # Front pedal bulkhead stop
+    add_rounded_box(bm_flr, Vector((0.0, 0.85, 0.125)), (0.52, 0.028, 0.12), 0.006, 1)
     for rx in (-0.24, -0.12, 0.0, 0.12, 0.24):
         add_rounded_box(bm_bmp, Vector((rx, 0.56, 0.086)), (0.022, 0.56, 0.008), 0.002, 1)
 
-    # 3. Tubular steel chassis rails + steering column floor gusset at Blender (0, 0.65, 0.17)
     for sx in (-1.0, 1.0):
         add_tube_between(bm_frm, Vector((sx * 0.31, -0.42, 0.11)), Vector((sx * 0.26, 0.82, 0.11)), 0.018, 0.018, 12)
         add_tube_between(bm_frm, Vector((sx * 0.31, -0.42, 0.11)), Vector((sx * 0.54, -0.42, 0.11)), 0.016, 0.016, 12)
         add_tube_between(bm_frm, Vector((sx * 0.26, 0.70, 0.11)), Vector((sx * 0.42, 0.70, 0.135)), 0.018, 0.018, 12)
-        # Front kingpin C-yoke mounting ears around Godot (+/-0.422, 0.135, -0.70)
         add_rounded_box(bm_stl, Vector((sx * 0.422, 0.70, 0.184)), (0.042, 0.036, 0.010), 0.002, 1)
         add_rounded_box(bm_stl, Vector((sx * 0.422, 0.70, 0.086)), (0.042, 0.036, 0.010), 0.002, 1)
 
-    # Steering column lower cross-brace & pillow-block bearing housing at Blender (0, 0.65, 0.17)
     add_tube_between(bm_frm, Vector((-0.26, 0.65, 0.12)), Vector((0.0, 0.65, 0.162)), 0.014, 0.014, 12)
     add_tube_between(bm_frm, Vector((0.26, 0.65, 0.12)), Vector((0.0, 0.65, 0.162)), 0.014, 0.014, 12)
     add_tube_between(bm_stl, Vector((0.0, 0.635, 0.155)), Vector((0.0, 0.665, 0.185)), 0.025, 0.025, 16)
-    # Upper steering column stay hoop rising toward wheel column mid-bearing
     add_tube_between(bm_frm, Vector((-0.18, 0.46, 0.10)), Vector((-0.03, 0.45, 0.36)), 0.010, 0.010, 10)
     add_tube_between(bm_frm, Vector((0.18, 0.46, 0.10)), Vector((0.03, 0.45, 0.36)), 0.010, 0.010, 10)
     add_tube_between(bm_stl, Vector((-0.04, 0.45, 0.36)), Vector((0.04, 0.45, 0.36)), 0.012, 0.012, 12)
 
-    # 4. Contoured red aero nosecone, front fender lips & sidepods (matches real photo framing!)
     nose_rot = Matrix.Rotation(math.radians(-18.0), 4, "X")
     add_rounded_box(bm_red, Vector((0.0, 0.90, 0.255)), (0.52, 0.22, 0.078), 0.024, 3, nose_rot)
     add_rounded_box(bm_red, Vector((0.0, 0.80, 0.295)), (0.34, 0.16, 0.068), 0.022, 2, nose_rot)
     add_rounded_box(bm_wht, Vector((0.0, 0.87, 0.298)), (0.28, 0.14, 0.012), 0.004, 1, nose_rot)
-    # Left & right red front fender eyebrows curving cleanly inside front bumper
     for sx in (-1.0, 1.0):
         rot_f = Matrix.Rotation(math.radians(-sx * 24.0), 4, "Z") @ Matrix.Rotation(math.radians(-14.0), 4, "X")
         add_rounded_box(bm_red, Vector((sx * 0.38, 0.895, 0.242)), (0.32, 0.14, 0.056), 0.018, 2, rot_f)
-        # Sidepods curving along hips and rear wheels
         add_rounded_box(bm_red, Vector((sx * 0.495, 0.02, 0.225)), (0.22, 0.86, 0.145), 0.036, 3)
         add_rounded_box(bm_wht, Vector((sx * 0.545, 0.10, 0.292)), (0.10, 0.36, 0.016), 0.005, 1)
-        # Rear mudguard fenders
         add_rounded_box(bm_red, Vector((sx * 0.50, -0.44, 0.295)), (0.24, 0.42, 0.088), 0.026, 2)
 
-    # 5. Signature right-side molded black fuel-tank / cooling-rib console housing (from photo 1!)
     add_rounded_box(bm_bmp, Vector((0.325, 0.05, 0.185)), (0.17, 0.58, 0.15), 0.026, 2)
     for k in range(6):
         ry = -0.14 + k * 0.055
         add_rounded_box(bm_flr, Vector((0.325, ry, 0.260)), (0.115, 0.022, 0.014), 0.003, 1)
-    # Recessed filler collar + bright green cap + red accent ring on right pod
     add_tube_between(bm_stl, Vector((0.325, 0.24, 0.256)), Vector((0.325, 0.24, 0.278)), 0.034, 0.032, 18)
     add_tube_between(bm_grn, Vector((0.325, 0.24, 0.274)), Vector((0.325, 0.24, 0.288)), 0.026, 0.025, 16)
     add_tube_between(bm_red, Vector((0.38, 0.30, 0.238)), Vector((0.38, 0.30, 0.250)), 0.026, 0.026, 16)
 
-    # 6. Contoured racing bucket seat (side bolsters + back shell + stays)
     add_rounded_box(bm_seat, Vector((0.0, -0.02, 0.12)), (0.36, 0.36, 0.036), 0.012, 2)
     add_rounded_box(bm_seat, Vector((0.0, -0.20, 0.31)), (0.38, 0.048, 0.36), 0.016, 2, Matrix.Rotation(math.radians(-18.0), 4, "X"))
     for sx in (-1.0, 1.0):
         add_rounded_box(bm_seat, Vector((sx * 0.195, -0.05, 0.22)), (0.042, 0.30, 0.18), 0.014, 2)
         add_tube_between(bm_stl, Vector((sx * 0.20, -0.14, 0.14)), Vector((sx * 0.28, -0.22, 0.12)), 0.008, 0.008, 8)
 
-    # 7. Rear axle, brake rotor, red caliper, sprocket & 4-stroke engine shroud + muffler
     add_tube_between(bm_stl, Vector((-0.53, -0.36, 0.145)), Vector((0.53, -0.36, 0.145)), 0.020, 0.020, 18)
-    # Rear brake disc & caliper
     add_tube_between(bm_stl, Vector((-0.14, -0.36, 0.145)), Vector((-0.125, -0.36, 0.145)), 0.092, 0.092, 24)
     add_rounded_box(bm_red, Vector((-0.132, -0.27, 0.17)), (0.046, 0.072, 0.064), 0.008, 1)
-    # Rear sprocket & chain guard
     add_tube_between(bm_frm, Vector((0.18, -0.36, 0.145)), Vector((0.195, -0.36, 0.145)), 0.088, 0.088, 20)
-    # Engine block & cooling cover on right rear
     add_rounded_box(bm_eng, Vector((0.28, -0.28, 0.26)), (0.28, 0.28, 0.24), 0.024, 2)
     add_rounded_box(bm_bmp, Vector((0.28, -0.30, 0.34)), (0.24, 0.22, 0.14), 0.020, 2)
-    # Muffler exhaust cylinder across rear
     add_tube_between(bm_frm, Vector((0.10, -0.58, 0.25)), Vector((0.36, -0.58, 0.25)), 0.056, 0.056, 18)
-    # Rear white number plate backing
     add_rounded_box(bm_wht, Vector((0.0, -0.68, 0.32)), (0.28, 0.022, 0.18), 0.006, 1)
 
     objs = [
@@ -1060,7 +953,6 @@ def build_kart_chassis():
 
 
 def build_pedal(filename, is_gas=True):
-    """Bottom-hinged CNC aluminum kart pedal (pivot at origin, rises along Blender +Z / Godot +Y)."""
     clear_scene()
     mat_alu = make_mat("PedalAlu", (0.76, 0.79, 0.83), metallic=0.92, roughness=0.24)
     mat_rub = make_mat("PedalGrip", (0.06, 0.062, 0.070), metallic=0.0, roughness=0.80)
@@ -1072,15 +964,11 @@ def build_pedal(filename, is_gas=True):
 
     pw = 0.064 if is_gas else 0.082
     ph = 0.205 if is_gas else 0.175
-    # Bottom hinge bracket & pin
     add_tube_between(bm_dk, Vector((-pw * 0.52, 0.0, 0.0)), Vector((pw * 0.52, 0.0, 0.0)), 0.011, 0.011, 14)
-    # Main aluminum lever arm & footplate
     add_rounded_box(bm_alu, Vector((0.0, 0.0, ph * 0.5)), (pw, 0.010, ph), 0.003, 2)
-    add_rounded_box(bm_alu, Vector((0.0, -0.012, 0.018)), (pw * 1.05, 0.022, 0.014), 0.002, 1)  # Heel stop lip
-    # Forward return-rod clevis behind pedal
+    add_rounded_box(bm_alu, Vector((0.0, -0.012, 0.018)), (pw * 1.05, 0.022, 0.014), 0.002, 1)
     add_rounded_box(bm_dk, Vector((0.0, 0.022, ph * 0.42)), (0.014, 0.036, 0.022), 0.002, 1)
     add_tube_between(bm_alu, Vector((0.0, 0.036, ph * 0.42)), Vector((0.0, 0.082, ph * 0.36)), 0.0035, 0.0035, 8)
-    # Anti-slip rubber grip pads on driver-facing side (Blender -Y -> Godot +Z)
     n_ribs = 4 if is_gas else 3
     for i in range(n_ribs):
         rz = 0.048 + i * ((ph - 0.072) / max(1, n_ribs - 1))
@@ -1096,13 +984,6 @@ def build_pedal(filename, is_gas=True):
 
 
 def build_racing_glove(side_sign, filename):
-    """
-    Sculpted black motorsport glove gripping wheel rim at origin (0,0,0).
-    CRITICAL ORIENTATION:
-      Blender -Y -> Godot +Z (palm & wrist cuff extend BACK toward driver!)
-      Blender +Y -> Godot -Z (fingers curl forward OVER rim and back underneath!)
-    Wrist marker in Godot: (side_sign * 0.020, -0.008, +0.122).
-    """
     clear_scene()
     mat_leather = make_mat("GloveBlack", (0.062, 0.066, 0.074), metallic=0.04, roughness=0.58)
     mat_suede = make_mat("GloveSuede", (0.095, 0.096, 0.105), metallic=0.0, roughness=0.84)
@@ -1111,7 +992,7 @@ def build_racing_glove(side_sign, filename):
     mat_metal = make_mat("WatchSteel", (0.78, 0.80, 0.84), metallic=0.95, roughness=0.16)
     mat_dial = make_mat("WatchDial", (0.05, 0.07, 0.10), metallic=0.35, roughness=0.14, coat=0.9)
 
-    s = side_sign  # -1 = left, +1 = right
+    s = side_sign
     bm_lth = bmesh.new()
     bm_sde = bmesh.new()
     bm_cuf = bmesh.new()
@@ -1119,26 +1000,19 @@ def build_racing_glove(side_sign, filename):
     bm_mtl = bmesh.new()
     bm_dil = bmesh.new()
 
-    # Back of hand & palm hugging wheel rim from rear (-Y)
     add_rounded_box(bm_lth, Vector((s * 0.017, -0.036, 0.000)), (0.034, 0.066, 0.088), 0.012, 2)
     add_rounded_box(bm_sde, Vector((s * 0.003, -0.022, 0.000)), (0.014, 0.036, 0.074), 0.006, 2)
-    # Padded knuckle armor ridge across hand back
     add_rounded_box(bm_lth, Vector((s * 0.024, -0.008, 0.000)), (0.016, 0.020, 0.082), 0.006, 2)
 
-    # Wrist extending back toward driver (-Y in Blender -> +Z in Godot)
     add_tube_between(bm_lth, Vector((s * 0.018, -0.052, -0.004)), Vector((s * 0.022, -0.105, -0.008)), 0.034, 0.033, 20)
-    # Knit cuff opening at wrist end
     add_tube_between(bm_cuf, Vector((s * 0.022, -0.098, -0.008)), Vector((s * 0.022, -0.132, -0.008)), 0.0355, 0.037, 22)
-    # Slim blue wristband near cuff edge
     add_tube_between(bm_str, Vector((s * 0.021, -0.090, -0.007)), Vector((s * 0.022, -0.100, -0.008)), 0.0352, 0.0352, 22)
 
-    # Metallic wristwatch on LEFT wrist (signature realistic detail!)
     if side_sign < 0.0:
         add_tube_between(bm_mtl, Vector((-0.020, -0.078, -0.006)), Vector((-0.021, -0.092, -0.007)), 0.0368, 0.0368, 22)
         add_tube_between(bm_mtl, Vector((-0.028, -0.085, 0.026)), Vector((-0.028, -0.085, 0.038)), 0.0185, 0.018, 20)
         add_tube_between(bm_dil, Vector((-0.028, -0.085, 0.036)), Vector((-0.028, -0.085, 0.039)), 0.0150, 0.0150, 20)
 
-    # 4 articulated pre-curved fingers wrapping cleanly OVER the rim (from -Y to +Y and curling inward!)
     finger_zs = [0.030, 0.010, -0.010, -0.029]
     finger_rads = [0.0098, 0.0102, 0.0095, 0.0083]
     for fz, fr in zip(finger_zs, finger_rads):
@@ -1150,7 +1024,6 @@ def build_racing_glove(side_sign, filename):
         add_tube_between(bm_sde, p_front, p_curl, fr * 0.92, fr * 0.86, 14)
         add_tube_between(bm_sde, p_curl, p_tip, fr * 0.85, fr * 0.74, 12)
 
-    # Thumb resting on inner upper grip facing wheel center
     t0 = Vector((s * 0.002, -0.028, 0.034))
     t1 = Vector((-s * 0.019, -0.008, 0.038))
     t2 = Vector((-s * 0.028, 0.012, 0.022))
@@ -1171,15 +1044,12 @@ def build_racing_glove(side_sign, filename):
 
 
 def build_anatomical_limb(filename, obj_name, length, radii_profile, mat_suit, add_knee_pad=False, add_cuff=False):
-    """
-    Sculpted racing-suit limb segment along Blender +Y (Godot -Z), origin at proximal joint (0,0,0).
-    """
+    clear_scene()
     bm_suit = bmesh.new()
     segs = 22
     sections = []
     for y_pos, rx, rz in radii_profile:
         sec = []
-        # Subtle organic cloth crease ripple
         fold = 1.0 + 0.032 * math.sin(y_pos * 36.0)
         for j in range(segs):
             a = 2.0 * math.pi * j / segs
@@ -1208,62 +1078,38 @@ def build_anatomical_limb(filename, obj_name, length, radii_profile, mat_suit, a
 
 
 def build_driver_limbs_and_torso():
-    # Upper arm: L = 0.29 m
-    clear_scene()
     tex_suit = make_suit_grid_texture("TexSuitUA")
     mat_suit = make_mat("SuitGrid", (0.14, 0.15, 0.17), metallic=0.0, roughness=0.78, image=tex_suit)
     ua_prof = [
-        (-0.02, 0.056, 0.058),
-        (0.03, 0.064, 0.066),
-        (0.10, 0.059, 0.061),
-        (0.18, 0.054, 0.056),
-        (0.25, 0.049, 0.051),
-        (0.30, 0.045, 0.046),
+        (-0.02, 0.056, 0.058), (0.03, 0.064, 0.066), (0.10, 0.059, 0.061),
+        (0.18, 0.054, 0.056), (0.25, 0.049, 0.051), (0.30, 0.045, 0.046),
     ]
     build_anatomical_limb("driver_upper_arm.glb", "DriverUpperArm", 0.29, ua_prof, mat_suit, add_knee_pad=False, add_cuff=False)
 
-    # Forearm: L = 0.26 m
-    clear_scene()
     tex_suit = make_suit_grid_texture("TexSuitFA")
     mat_suit = make_mat("SuitGrid", (0.14, 0.15, 0.17), metallic=0.0, roughness=0.78, image=tex_suit)
     fa_prof = [
-        (-0.015, 0.046, 0.047),
-        (0.04, 0.050, 0.051),
-        (0.12, 0.046, 0.047),
-        (0.20, 0.041, 0.042),
-        (0.265, 0.037, 0.038),
+        (-0.015, 0.046, 0.047), (0.04, 0.050, 0.051), (0.12, 0.046, 0.047),
+        (0.20, 0.041, 0.042), (0.265, 0.037, 0.038),
     ]
     build_anatomical_limb("driver_forearm.glb", "DriverForearm", 0.26, fa_prof, mat_suit, add_knee_pad=False, add_cuff=True)
 
-    # Thigh: L = 0.43 m
-    clear_scene()
     tex_suit = make_suit_grid_texture("TexSuitTH")
     mat_suit = make_mat("SuitGrid", (0.14, 0.15, 0.17), metallic=0.0, roughness=0.78, image=tex_suit)
     th_prof = [
-        (-0.04, 0.088, 0.084),
-        (0.06, 0.092, 0.086),
-        (0.18, 0.084, 0.080),
-        (0.30, 0.072, 0.070),
-        (0.39, 0.064, 0.064),
-        (0.44, 0.060, 0.060),
+        (-0.04, 0.088, 0.084), (0.06, 0.092, 0.086), (0.18, 0.084, 0.080),
+        (0.30, 0.072, 0.070), (0.39, 0.064, 0.064), (0.44, 0.060, 0.060),
     ]
     build_anatomical_limb("driver_thigh.glb", "DriverThigh", 0.43, th_prof, mat_suit, add_knee_pad=False, add_cuff=False)
 
-    # Shin: L = 0.41 m
-    clear_scene()
     tex_suit = make_suit_grid_texture("TexSuitSH")
     mat_suit = make_mat("SuitGrid", (0.14, 0.15, 0.17), metallic=0.0, roughness=0.78, image=tex_suit)
     sh_prof = [
-        (-0.025, 0.060, 0.060),
-        (0.06, 0.064, 0.066),
-        (0.16, 0.062, 0.064),
-        (0.28, 0.053, 0.055),
-        (0.38, 0.046, 0.048),
-        (0.42, 0.044, 0.045),
+        (-0.025, 0.060, 0.060), (0.06, 0.064, 0.066), (0.16, 0.062, 0.064),
+        (0.28, 0.053, 0.055), (0.38, 0.046, 0.048), (0.42, 0.044, 0.045),
     ]
     build_anatomical_limb("driver_shin.glb", "DriverShin", 0.41, sh_prof, mat_suit, add_knee_pad=True, add_cuff=False)
 
-    # Pelvis / Lap / Lower torso seated in bucket seat
     clear_scene()
     tex_suit = make_suit_grid_texture("TexSuitTorso")
     mat_suit = make_mat("SuitGrid", (0.14, 0.15, 0.17), metallic=0.0, roughness=0.78, image=tex_suit)
@@ -1272,10 +1118,8 @@ def build_driver_limbs_and_torso():
     bm_b = bmesh.new()
     add_rounded_box(bm_t, Vector((0.0, -0.02, 0.21)), (0.31, 0.24, 0.15), 0.045, 3)
     add_rounded_box(bm_t, Vector((0.0, -0.10, 0.36)), (0.32, 0.18, 0.26), 0.045, 3, Matrix.Rotation(math.radians(-18.0), 4, "X"))
-    # Shoulders framing lower edge cleanly
     add_sphere(bm_t, Vector((-0.21, -0.13, 0.47)), 0.082, (1.1, 1.0, 0.85), 16, 12)
     add_sphere(bm_t, Vector((0.21, -0.13, 0.47)), 0.082, (1.1, 1.0, 0.85), 16, 12)
-    # Waist belt strap
     add_rounded_box(bm_b, Vector((0.0, -0.04, 0.295)), (0.33, 0.21, 0.036), 0.010, 2)
     objs = [
         finalize_object("TorsoSuit", bm_t, mat_suit, smooth=True, edge_split_deg=60.0, auto_uv_scale=2.2),
@@ -1286,12 +1130,6 @@ def build_driver_limbs_and_torso():
 
 
 def build_driver_foot(side_sign, filename):
-    """
-    Sculpted white/cream karting sneaker (ankle pivot at origin).
-    Horizontal rest pose: sole bottom at Blender Z = -0.075 (Godot Y = -0.075),
-      heel at Blender Y = -0.045 (Godot Z = +0.045),
-      toe tip at Blender Y = +0.195 (Godot Z = -0.195).
-    """
     clear_scene()
     mat_upper = make_mat("ShoeWhite", (0.91, 0.90, 0.86), metallic=0.0, roughness=0.58)
     mat_sole = make_mat("ShoeSole", (0.82, 0.78, 0.66), metallic=0.0, roughness=0.72)
@@ -1302,21 +1140,16 @@ def build_driver_foot(side_sign, filename):
     bm_dk = bmesh.new()
     s = side_sign
 
-    # Sculpted rubber midsole & heel tread
     add_rounded_box(bm_sl, Vector((0.0, 0.068, -0.063)), (0.092, 0.232, 0.025), 0.010, 2)
-    # Main upper shoe body (midfoot + rounded toe box)
     add_rounded_box(bm_up, Vector((0.0, 0.062, -0.028)), (0.088, 0.214, 0.056), 0.020, 3)
     add_sphere(bm_up, Vector((0.0, 0.146, -0.036)), 0.044, (0.98, 1.24, 0.66), 18, 12)
-    # Raised ankle collar & heel counter
     add_tube_between(bm_up, Vector((0.0, -0.004, -0.032)), Vector((0.0, -0.006, 0.028)), 0.044, 0.041, 18)
     add_rounded_box(bm_dk, Vector((0.0, -0.036, -0.024)), (0.078, 0.028, 0.064), 0.010, 2)
-    # Tongue & criss-cross laces
     add_rounded_box(bm_up, Vector((0.0, 0.036, 0.006)), (0.048, 0.056, 0.026), 0.008, 2, Matrix.Rotation(math.radians(-26.0), 4, "X"))
     for k in range(4):
         ly = 0.048 + k * 0.019
         lz = 0.006 - k * 0.007
         add_tube_between(bm_dk, Vector((-0.022, ly, lz)), Vector((0.022, ly + 0.006, lz - 0.001)), 0.0032, 0.0032, 8)
-    # Subtle side stripe accent
     add_rounded_box(bm_dk, Vector((s * 0.043, 0.055, -0.030)), (0.006, 0.095, 0.012), 0.002, 1)
 
     objs = [
@@ -1329,7 +1162,6 @@ def build_driver_foot(side_sign, filename):
 
 
 def build_opponent_kart():
-    """Complete external rental kart + seated driver + full-face helmet for AI/traffic opponents."""
     clear_scene()
     mat_bmp = make_mat("OppBumper", (0.055, 0.058, 0.065), metallic=0.04, roughness=0.52)
     mat_red = make_mat("OppRed", (0.82, 0.11, 0.13), metallic=0.22, roughness=0.26, coat=0.85, coat_roughness=0.12)
@@ -1363,24 +1195,19 @@ def build_opponent_kart():
     for sx in (-1.0, 1.0):
         add_rounded_box(bm_red, Vector((sx * 0.48, 0.06, 0.22)), (0.24, 0.86, 0.15), 0.030, 2)
         add_rounded_box(bm_bmp, Vector((sx * 0.19, -0.02, 0.24)), (0.045, 0.30, 0.20), 0.012, 1)
-    # Rear white number plate facing Godot +Z (Blender -Y)
     add_rounded_box(bm_wht, Vector((0.0, -0.72, 0.31)), (0.28, 0.024, 0.18), 0.006, 1)
-    # 4 simplified slick wheels
     for sx in (-1.0, 1.0):
         for wy, rad, hw in ((0.70, 0.135, 0.065), (-0.36, 0.145, 0.095)):
             cx = sx * (0.49 if wy > 0 else 0.52)
             add_tube_between(bm_tir, Vector((cx - hw, wy, rad)), Vector((cx + hw, wy, rad)), rad, rad, 24)
             add_tube_between(bm_rim, Vector((cx - hw * 1.02, wy, rad)), Vector((cx + hw * 1.02, wy, rad)), rad * 0.52, rad * 0.52, 16)
-    # Steering wheel silhouette
     add_tube_between(bm_bmp, Vector((0.0, 0.65, 0.17)), Vector((0.0, 0.31, 0.48)), 0.012, 0.012, 8)
     add_tube_between(bm_bmp, Vector((0.0, 0.295, 0.49)), Vector((0.0, 0.325, 0.47)), 0.145, 0.145, 16)
-    # Seated opponent driver
     add_rounded_box(bm_sut, Vector((0.0, -0.08, 0.39)), (0.34, 0.22, 0.42), 0.055, 2, Matrix.Rotation(math.radians(-16.0), 4, "X"))
     add_sphere(bm_sut, Vector((0.0, -0.11, 0.58)), 0.16, (1.28, 0.85, 0.72), 14, 10)
     for sx in (-1.0, 1.0):
         add_tube_between(bm_sut, Vector((sx * 0.20, -0.10, 0.54)), Vector((sx * 0.17, 0.28, 0.48)), 0.048, 0.036, 10)
         add_tube_between(bm_sut, Vector((sx * 0.11, 0.04, 0.19)), Vector((sx * 0.14, 0.66, 0.16)), 0.072, 0.048, 10)
-    # Full-face helmet + racing stripe + dark visor
     add_sphere(bm_hlm, Vector((0.0, -0.09, 0.74)), 0.145, (0.94, 1.08, 1.00), 22, 16)
     add_rounded_box(bm_acc, Vector((0.0, -0.10, 0.865)), (0.072, 0.21, 0.045), 0.014, 2)
     add_sphere(bm_vis, Vector((0.0, -0.01, 0.735)), 0.118, (0.96, 0.76, 0.46), 16, 10)
@@ -1401,7 +1228,6 @@ def build_opponent_kart():
 
 
 def build_tire_barrier():
-    """Stack of 3 realistic smooth rubber barrier tires for MultiMesh instancing."""
     clear_scene()
     mat_rubber = make_mat("BarrierRubber", (0.068, 0.070, 0.076), metallic=0.0, roughness=0.78)
     bm = bmesh.new()
@@ -1435,7 +1261,6 @@ def build_tire_barrier():
 
 
 def build_track_barrel():
-    """Bright lime-green safety drum with 3 embossed horizontal ribs."""
     clear_scene()
     mat_lime = make_mat("LimeBarrel", (0.48, 0.88, 0.12), metallic=0.05, roughness=0.38, coat=0.35)
     bm = bmesh.new()
