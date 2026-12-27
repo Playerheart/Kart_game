@@ -1,16 +1,76 @@
 extends CharacterBody3D
 
 signal wall_hit(intensity: float)
+signal kart_hit(intensity: float)
 
-# Характеристики (динамичный крытый карт ~68 км/ч, яркий контроль заноса)
-@export var max_speed: float = 19.5
-@export var acceleration: float = 13.5
-@export var brake_force: float = 21.0
-@export var steering_speed: float = 2.65
-@export var lateral_grip: float = 7.4
-@export var drag_coeff: float = 0.016
+# --- Общие геометрические константы (совпадают с tools/generate_kart_assets.py) ---
+const STEER_COL_TOP := Vector3(0.0, 0.480, -0.290)
+const STEER_COL_PITCH_RAD: float = -0.710913 # atan2(-0.310, 0.360) = -40.732 deg
+const FRONT_WHEEL_RADIUS: float = 0.135
+const REAR_WHEEL_RADIUS: float = 0.145
+const KINGPIN_L := Vector3(-0.422, 0.135, -0.700)
+const KINGPIN_R := Vector3(0.422, 0.135, -0.700)
+const REAR_WHEEL_POS_L := Vector3(-0.520, 0.145, 0.360)
+const REAR_WHEEL_POS_R := Vector3(0.520, 0.145, 0.360)
+const WHEEL_OFFSET_FROM_KP: float = 0.068
+const KNUCKLE_BJ_IN_PIVOT_L := Vector3(0.002, 0.017, 0.085)
+const KNUCKLE_BJ_IN_PIVOT_R := Vector3(-0.002, 0.017, 0.085)
+const PITMAN_EAR_L := Vector3(-0.030, -0.042, -0.455)
+const PITMAN_EAR_R := Vector3(0.030, -0.042, -0.455)
+const TIE_ROD_NOMINAL_LEN: float = 0.390
+
+const GRIP_OFFSET_L := Vector3(-0.165, 0.005, 0.008)
+const GRIP_OFFSET_R := Vector3(0.165, 0.005, 0.008)
+const WRIST_MARKER_L := Vector3(-0.020, -0.008, 0.122)
+const WRIST_MARKER_R := Vector3(0.020, -0.008, 0.122)
+
+const GAS_HINGE := Vector3(0.165, 0.085, -0.845)
+const BRAKE_HINGE := Vector3(-0.165, 0.085, -0.845)
+const GAS_CONTACT_LOCAL := Vector3(0.0, 0.162, 0.012)
+const BRAKE_CONTACT_LOCAL := Vector3(0.0, 0.150, 0.012)
+const FOOT_BALL_LOCAL := Vector3(0.0, -0.075, -0.135)
+const FOOT_HEEL_LOCAL := Vector3(0.0, -0.075, 0.045)
+const FLOOR_TOP_Y: float = 0.084
+
+const PEDAL_REST_DEG: float = 14.0
+const PEDAL_PRESS_DEG: float = -24.0
+const FOOT_REST_PITCH_DEG: float = 58.0
+const FOOT_PRESS_PITCH_DEG: float = 42.0
+
+const UPPER_ARM_LEN: float = 0.29
+const FOREARM_LEN: float = 0.26
+const THIGH_LEN: float = 0.43
+const SHIN_LEN: float = 0.41
+
+# --- Физика прокатного карта (Sodi RT10 / Honda GX270 + пилот 75 кг) ---
+@export var total_mass_kg: float = 228.0
+@export var max_speed: float = 18.8              # ~67.7 км/ч
+@export var drivetrain_boost: float = 1.85       # 1.0 = чистая тяга 270cc; 1.85 = баланс для коротких крытых трасс
+@export var engine_peak_torque_nm: float = 19.1  # GX270 пик при 2500 об/мин
+@export var engine_idle_rpm: float = 1400.0
+@export var engine_max_rpm: float = 3850.0
+@export var clutch_engage_rpm: float = 1900.0
+@export var clutch_lock_rpm: float = 2450.0
+@export var wheelbase_m: float = 1.06
+@export var cg_height_m: float = 0.26
+@export var front_weight_fraction: float = 0.42
+@export var tire_mu: float = 1.15                # Прогретый слик на прорезиненном полу
+@export var rolling_resistance_coeff: float = 0.018
+@export var aero_drag_factor: float = 0.31       # 0.5 * rho * CdA
+@export var steering_speed: float = 2.55
+@export var lateral_grip: float = 7.6
 @export var max_wheel_angle_deg: float = 92.0
+@export var max_inner_steer_deg: float = 27.5
+@export var max_outer_steer_deg: float = 21.0
 
+# --- Столкновения ---
+@export var wall_restitution: float = 0.38
+@export var wall_friction: float = 0.34
+@export var wall_yaw_kick: float = 0.44
+@export var kart_restitution: float = 0.52
+@export var opponent_yaw_kick: float = 0.52
+
+# --- Публичные состояния (совместимость с HUD, камерой, звуком) ---
 var throttle_input: float = 0.0
 var brake_input: float = 0.0
 var steer_input: float = 0.0
@@ -19,651 +79,1067 @@ var touch_throttle: float = 0.0
 var touch_brake: float = 0.0
 var current_forward_speed: float = 0.0
 var current_side_speed: float = 0.0
-var current_rpm_ratio: float = 0.15
+var current_rpm_ratio: float = 0.16
 var longitudinal_g: float = 0.0
 var lateral_g: float = 0.0
 var controls_paused: bool = false
+var lap_timer: Node
 
+# --- Внутренняя динамика ---
+var _engine_rpm: float = 1400.0
+var _clutch_lock: float = 0.0
+var _throttle_smooth: float = 0.0
+var _brake_smooth: float = 0.0
 var _prev_forward_vel: float = 0.0
 var _prev_side_vel: float = 0.0
-var _gravity: float = 9.8
+var _angular_vel: float = 0.0
+var _rear_locked: bool = false
+var _grip_loss_timer: float = 0.0
+var _gravity: float = 9.81
 var _hit_cooldown: float = 0.0
 var _gyro_zero: float = 0.0
 var _gyro_ready: bool = false
+var _wheel_bump_phase: float = 0.0
 
+# --- Узлы рига ---
+var _wheel_mount: Node3D
 var _steering_wheel: Node3D
 var _front_pivot_l: Node3D
 var _front_pivot_r: Node3D
 var _front_spin_l: Node3D
 var _front_spin_r: Node3D
+var _rear_spin_l: Node3D
+var _rear_spin_r: Node3D
+var _tie_rod_l: Node3D
+var _tie_rod_r: Node3D
+var _gas_pedal: Node3D
+var _brake_pedal: Node3D
 
-var _left_wrist_marker: Node3D
-var _right_wrist_marker: Node3D
-var _l_upper_arm: MeshInstance3D
-var _l_forearm: MeshInstance3D
-var _l_cuff: MeshInstance3D
-var _r_upper_arm: MeshInstance3D
-var _r_forearm: MeshInstance3D
-var _r_cuff: MeshInstance3D
+var _driver_torso: Node3D
+var _l_upper_arm: Node3D
+var _l_forearm: Node3D
+var _r_upper_arm: Node3D
+var _r_forearm: Node3D
+var _l_thigh: Node3D
+var _l_shin: Node3D
+var _l_foot: Node3D
+var _r_thigh: Node3D
+var _r_shin: Node3D
+var _r_foot: Node3D
 
+# --- Телеметрия MyChron на руле ---
 var _dash_speed_label: Label3D
 var _dash_lap_label: Label3D
 var _dash_delta_label: Label3D
 var _dash_delta_mat: StandardMaterial3D
 var _rpm_led_mats: Array[StandardMaterial3D] = []
+
+# --- Процедурные нормали и частицы ---
 var _micro_normal_tex: ImageTexture
 var _fabric_normal_tex: ImageTexture
 var _spark_particles: CPUParticles3D
-var lap_timer: Node
 
 
 func _ready() -> void:
-    add_to_group("player_kart")
-    _build_micro_textures()
-    _build_collider()
-    _build_under_kart_shadow()
-    _build_cockpit_from_blender()
-    _build_racing_suit_arms()
-    _build_steering_dash_telemetry()
-    _build_spark_fx()
+	add_to_group("player_kart")
+	_build_micro_textures()
+	_build_collider()
+	_build_under_kart_shadow()
+	_build_cockpit_from_blender()
+	_build_driver_rig()
+	_build_steering_dash_telemetry()
+	_build_spark_fx()
+	_update_visuals(0.0)
 
 
 func _build_micro_textures() -> void:
-    var fn_r := FastNoiseLite.new()
-    fn_r.seed = 314
-    fn_r.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-    fn_r.fractal_octaves = 3
-    fn_r.frequency = 0.24
-    var nr: Image = fn_r.get_seamless_image(256, 256, false, false, 0.1, true)
-    nr.convert(Image.FORMAT_RGB8)
-    nr.bump_map_to_normal_map(2.2)
-    nr.generate_mipmaps()
-    _micro_normal_tex = ImageTexture.create_from_image(nr)
+	var fn_r := FastNoiseLite.new()
+	fn_r.seed = 314
+	fn_r.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fn_r.fractal_octaves = 3
+	fn_r.frequency = 0.24
+	var nr: Image = fn_r.get_seamless_image(256, 256, false, false, 0.1, true)
+	nr.convert(Image.FORMAT_RGB8)
+	nr.bump_map_to_normal_map(2.0)
+	nr.generate_mipmaps()
+	_micro_normal_tex = ImageTexture.create_from_image(nr)
 
-    var fn_f := FastNoiseLite.new()
-    fn_f.seed = 515
-    fn_f.noise_type = FastNoiseLite.TYPE_CELLULAR
-    fn_f.frequency = 0.32
-    var nf: Image = fn_f.get_seamless_image(256, 256, false, false, 0.1, true)
-    nf.convert(Image.FORMAT_RGB8)
-    nf.bump_map_to_normal_map(1.8)
-    nf.generate_mipmaps()
-    _fabric_normal_tex = ImageTexture.create_from_image(nf)
+	var fn_f := FastNoiseLite.new()
+	fn_f.seed = 515
+	fn_f.noise_type = FastNoiseLite.TYPE_CELLULAR
+	fn_f.frequency = 0.34
+	var nf: Image = fn_f.get_seamless_image(256, 256, false, false, 0.1, true)
+	nf.convert(Image.FORMAT_RGB8)
+	nf.bump_map_to_normal_map(1.6)
+	nf.generate_mipmaps()
+	_fabric_normal_tex = ImageTexture.create_from_image(nf)
 
 
 func _build_collider() -> void:
-    var col := CollisionShape3D.new()
-    var shp := BoxShape3D.new()
-    shp.size = Vector3(1.16, 0.56, 1.72)
-    col.shape = shp
-    col.position = Vector3(0.0, 0.30, -0.10)
-    add_child(col)
+	var col := CollisionShape3D.new()
+	var shp := BoxShape3D.new()
+	shp.size = Vector3(1.32, 0.56, 1.84)
+	col.shape = shp
+	col.position = Vector3(0.0, 0.30, -0.11)
+	add_child(col)
 
 
 func _build_under_kart_shadow() -> void:
-    var g := Gradient.new()
-    g.set_color(0, Color(0.0, 0.0, 0.0, 0.72))
-    g.set_color(1, Color(0.0, 0.0, 0.0, 0.0))
-    var gt := GradientTexture2D.new()
-    gt.gradient = g
-    gt.width = 128
-    gt.height = 128
-    gt.fill = GradientTexture2D.FILL_RADIAL
-    gt.fill_from = Vector2(0.5, 0.5)
-    gt.fill_to = Vector2(1.0, 0.5)
+	var g := Gradient.new()
+	g.set_color(0, Color(0.0, 0.0, 0.0, 0.72))
+	g.set_color(1, Color(0.0, 0.0, 0.0, 0.0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.width = 128
+	gt.height = 128
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
 
-    var smat := StandardMaterial3D.new()
-    smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-    smat.albedo_texture = gt
+	var smat := StandardMaterial3D.new()
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smat.albedo_texture = gt
 
-    var qm := QuadMesh.new()
-    qm.size = Vector2(1.75, 2.35)
-    qm.material = smat
-    var sh := MeshInstance3D.new()
-    sh.mesh = qm
-    sh.position = Vector3(0.0, 0.018, -0.22)
-    sh.rotation.x = -PI * 0.5
-    sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-    add_child(sh)
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.90, 2.50)
+	qm.material = smat
+	var sh := MeshInstance3D.new()
+	sh.mesh = qm
+	sh.position = Vector3(0.0, 0.018, -0.11)
+	sh.rotation.x = -PI * 0.5
+	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sh)
 
 
 func _upgrade_glb_materials(root: Node) -> void:
-    var stack: Array[Node] = [root]
-    while not stack.is_empty():
-        var cur: Node = stack.pop_back()
-        if cur is MeshInstance3D and cur.mesh != null:
-            var m: Mesh = cur.mesh
-            for s in range(m.get_surface_count()):
-                var orig := m.surface_get_material(s)
-                if orig is StandardMaterial3D:
-                    var mat := orig.duplicate() as StandardMaterial3D
-                    mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-                    var mname: String = orig.resource_name.to_lower()
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi: MeshInstance3D = cur as MeshInstance3D
+			if mi.mesh != null:
+				var m: Mesh = mi.mesh
+				for s in range(m.get_surface_count()):
+					var orig: Material = m.surface_get_material(s)
+					if orig is StandardMaterial3D:
+						var mat: StandardMaterial3D = (orig as StandardMaterial3D).duplicate() as StandardMaterial3D
+						mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						var mname: String = orig.resource_name.to_lower()
 
-                    if mname.contains("kartred") or mname.contains("platewhite") or mname.contains("wheelyellow"):
-                        mat.clearcoat_enabled = true
-                        mat.clearcoat = 0.92
-                        mat.clearcoat_roughness = 0.11
-                        mat.roughness = 0.24
-                        mat.metallic = 0.34 if mname.contains("kartred") else 0.10
-                    elif mname.contains("wheelalu") or mname.contains("steelcol") or mname.contains("rimlip"):
-                        mat.metallic = 0.95
-                        mat.roughness = 0.19
-                    elif mname.contains("magrim") or mname.contains("kartframe"):
-                        mat.metallic = 0.72
-                        mat.roughness = 0.34
-                    elif mname.contains("wheelgrip"):
-                        mat.roughness = 0.86
-                        mat.normal_enabled = true
-                        mat.normal_texture = _micro_normal_tex
-                        mat.normal_scale = 0.58
-                    elif mname.contains("slickrubber"):
-                        mat.roughness = 0.52
-                        mat.normal_enabled = true
-                        mat.normal_texture = _micro_normal_tex
-                        mat.normal_scale = 0.38
-                    elif mname.contains("glove"):
-                        mat.roughness = 0.62
-                        mat.normal_enabled = true
-                        mat.normal_texture = _fabric_normal_tex
-                        mat.normal_scale = 0.44
-                        mat.rim_enabled = true
-                        mat.rim = 0.26
-                        mat.rim_tint = 0.2
-                    elif mname.contains("dashscreen"):
-                        mat.roughness = 0.14
-                        mat.emission_enabled = true
-                        mat.emission = Color(0.14, 0.76, 1.0)
-                        mat.emission_energy_multiplier = 0.82
-                    elif mname.contains("dashbody"):
-                        mat.metallic = 0.25
-                        mat.roughness = 0.36
+						if mname.contains("kartred") or mname.contains("platewhite") or mname.contains("wheelyellow"):
+							mat.clearcoat_enabled = true
+							mat.clearcoat = 0.90
+							mat.clearcoat_roughness = 0.11
+							mat.roughness = 0.24
+							mat.metallic = 0.28 if mname.contains("kartred") else 0.08
+						elif mname.contains("capgreen") or mname.contains("btnred") or mname.contains("btnblue"):
+							mat.clearcoat_enabled = true
+							mat.clearcoat = 0.55
+							mat.clearcoat_roughness = 0.18
+							mat.roughness = 0.32
+						elif mname.contains("wheelalu") or mname.contains("steelcol") or mname.contains("rimlip") or mname.contains("rodalu") or mname.contains("knucklesteel") or mname.contains("pedalalu") or mname.contains("watchsteel"):
+							mat.metallic = 0.94
+							mat.roughness = 0.20
+						elif mname.contains("colbrass") or mname.contains("knucklebrass") or mname.contains("valvebrass"):
+							mat.metallic = 0.90
+							mat.roughness = 0.25
+						elif mname.contains("magrim") or mname.contains("wheelhubdark") or mname.contains("kartframe") or mname.contains("colanodized") or mname.contains("rodjamnut") or mname.contains("knuckledark") or mname.contains("pedalmount") or mname.contains("enginealu"):
+							mat.metallic = 0.78
+							mat.roughness = 0.32
+						elif mname.contains("wheelgrip") or mname.contains("pedalgrip") or mname.contains("dashrubber"):
+							mat.roughness = 0.84
+							mat.normal_enabled = true
+							mat.normal_texture = _micro_normal_tex
+							mat.normal_scale = 0.50
+						elif mname.contains("bumperblack"):
+							mat.roughness = 0.54
+							mat.metallic = 0.04
+							mat.normal_enabled = true
+							mat.normal_texture = _micro_normal_tex
+							mat.normal_scale = 0.28
+						elif mname.contains("seatblack"):
+							mat.roughness = 0.38
+							mat.clearcoat_enabled = true
+							mat.clearcoat = 0.35
+							mat.clearcoat_roughness = 0.28
+						elif mname.contains("slickrubber"):
+							mat.roughness = 0.56
+							mat.normal_enabled = true
+							mat.normal_texture = _micro_normal_tex
+							mat.normal_scale = 0.25
+						elif mname.contains("floorribbed"):
+							mat.roughness = 0.56
+							mat.metallic = 0.16
+							mat.normal_enabled = true
+							mat.normal_texture = _micro_normal_tex
+							mat.normal_scale = 0.24
+						elif mname.contains("suitgrid") or mname.contains("suitcuffteal") or mname.contains("suitbelt"):
+							mat.roughness = 0.80
+							mat.normal_enabled = true
+							mat.normal_texture = _fabric_normal_tex
+							mat.normal_scale = 0.30
+							mat.rim_enabled = true
+							mat.rim = 0.22
+							mat.rim_tint = 0.25
+						elif mname.contains("kneearmor") or mname.contains("glove") or mname.contains("wriststrap"):
+							mat.roughness = 0.78 if mname.contains("suede") or mname.contains("cuff") else 0.62
+							mat.normal_enabled = true
+							mat.normal_texture = _fabric_normal_tex
+							mat.normal_scale = 0.36
+							mat.rim_enabled = true
+							mat.rim = 0.24
+							mat.rim_tint = 0.22
+						elif mname.contains("shoewhite") or mname.contains("shoesole") or mname.contains("shoeaccent"):
+							mat.roughness = 0.72 if mname.contains("sole") else 0.58
+							mat.normal_enabled = true
+							mat.normal_texture = _fabric_normal_tex
+							mat.normal_scale = 0.22
+						elif mname.contains("dashscreen"):
+							mat.roughness = 0.12
+							mat.clearcoat_enabled = true
+							mat.clearcoat = 0.85
+							mat.clearcoat_roughness = 0.06
+							mat.emission_enabled = true
+							mat.emission = Color(0.14, 0.76, 1.0)
+							mat.emission_energy_multiplier = 0.82
+						elif mname.contains("dashbody"):
+							mat.metallic = 0.20
+							mat.roughness = 0.36
+						elif mname.contains("watchdial"):
+							mat.clearcoat_enabled = true
+							mat.clearcoat = 0.90
+							mat.clearcoat_roughness = 0.06
+							mat.roughness = 0.14
 
-                    cur.set_surface_override_material(s, mat)
-        for ch in cur.get_children():
-            stack.append(ch)
+						mi.set_surface_override_material(s, mat)
+		for ch in cur.get_children():
+			stack.append(ch)
 
 
 func _load_glb(path: String) -> Node3D:
-    if not ResourceLoader.exists(path):
-        return null
-    var packed := load(path) as PackedScene
-    if packed == null:
-        return null
-    var inst := packed.instantiate() as Node3D
-    if inst != null:
-        _upgrade_glb_materials(inst)
-    return inst
+	if not ResourceLoader.exists(path):
+		return null
+	var packed: Resource = load(path)
+	if packed == null or not (packed is PackedScene):
+		return null
+	var inst: Node = (packed as PackedScene).instantiate()
+	if inst is Node3D:
+		var node3d: Node3D = inst as Node3D
+		_upgrade_glb_materials(node3d)
+		return node3d
+	return null
 
 
 func _build_cockpit_from_blender() -> void:
-    var chassis := _load_glb("res://models/kart_chassis.glb")
-    if chassis != null:
-        add_child(chassis)
+	var chassis: Node3D = _load_glb("res://models/kart_chassis.glb")
+	if chassis != null:
+		add_child(chassis)
 
-    _front_pivot_l = Node3D.new()
-    _front_pivot_l.position = Vector3(-0.46, 0.135, -0.68)
-    add_child(_front_pivot_l)
-    _front_spin_l = Node3D.new()
-    _front_pivot_l.add_child(_front_spin_l)
+	# Передние поворотные узлы на реальных осях шкворней
+	_front_pivot_l = Node3D.new()
+	_front_pivot_l.position = KINGPIN_L
+	add_child(_front_pivot_l)
 
-    _front_pivot_r = Node3D.new()
-    _front_pivot_r.position = Vector3(0.46, 0.135, -0.68)
-    add_child(_front_pivot_r)
-    _front_spin_r = Node3D.new()
-    _front_pivot_r.add_child(_front_spin_r)
+	var left_hub_offset := Node3D.new()
+	left_hub_offset.position = Vector3(-WHEEL_OFFSET_FROM_KP, 0.0, 0.0)
+	_front_pivot_l.add_child(left_hub_offset)
+	var kn_l: Node3D = _load_glb("res://models/knuckle_left.glb")
+	if kn_l != null:
+		left_hub_offset.add_child(kn_l)
+	_front_spin_l = Node3D.new()
+	left_hub_offset.add_child(_front_spin_l)
+	var wl_f: Node3D = _load_glb("res://models/kart_wheel.glb")
+	if wl_f != null:
+		_front_spin_l.add_child(wl_f)
 
-    for spin_node in [_front_spin_l, _front_spin_r]:
-        var wl := _load_glb("res://models/kart_wheel.glb")
-        if wl != null:
-            spin_node.add_child(wl)
+	_front_pivot_r = Node3D.new()
+	_front_pivot_r.position = KINGPIN_R
+	add_child(_front_pivot_r)
 
-    var wheel_mount := Node3D.new()
-    wheel_mount.position = Vector3(0.0, 0.50, -0.34)
-    wheel_mount.rotation.x = deg_to_rad(-28.0)
-    add_child(wheel_mount)
+	var right_hub_offset := Node3D.new()
+	right_hub_offset.position = Vector3(WHEEL_OFFSET_FROM_KP, 0.0, 0.0)
+	_front_pivot_r.add_child(right_hub_offset)
+	var kn_r: Node3D = _load_glb("res://models/knuckle_right.glb")
+	if kn_r != null:
+		right_hub_offset.add_child(kn_r)
+	_front_spin_r = Node3D.new()
+	right_hub_offset.add_child(_front_spin_r)
+	var wr_f: Node3D = _load_glb("res://models/kart_wheel.glb")
+	if wr_f != null:
+		_front_spin_r.add_child(wr_f)
 
-    _steering_wheel = Node3D.new()
-    wheel_mount.add_child(_steering_wheel)
+	# Задняя ось (жёстко связана: при блокировке тормоза встают оба колеса)
+	_rear_spin_l = Node3D.new()
+	_rear_spin_l.position = REAR_WHEEL_POS_L
+	add_child(_rear_spin_l)
+	var wl_r: Node3D = _load_glb("res://models/kart_rear_wheel.glb")
+	if wl_r != null:
+		_rear_spin_l.add_child(wl_r)
 
-    var sw := _load_glb("res://models/steering_wheel.glb")
-    if sw != null:
-        _steering_wheel.add_child(sw)
+	_rear_spin_r = Node3D.new()
+	_rear_spin_r.position = REAR_WHEEL_POS_R
+	add_child(_rear_spin_r)
+	var wr_r: Node3D = _load_glb("res://models/kart_rear_wheel.glb")
+	if wr_r != null:
+		_rear_spin_r.add_child(wr_r)
 
-    var left_grip := Node3D.new()
-    left_grip.position = Vector3(-0.164, 0.005, 0.0)
-    _steering_wheel.add_child(left_grip)
-    var lg := _load_glb("res://models/racing_glove_left.glb")
-    if lg != null:
-        left_grip.add_child(lg)
-    _left_wrist_marker = Node3D.new()
-    _left_wrist_marker.position = Vector3(-0.022, -0.018, 0.118)
-    left_grip.add_child(_left_wrist_marker)
+	# Рулевая колонка + руль + перчатки (единый вращающийся узел под углом -40.732 deg)
+	_wheel_mount = Node3D.new()
+	_wheel_mount.position = STEER_COL_TOP
+	_wheel_mount.rotation.x = STEER_COL_PITCH_RAD
+	add_child(_wheel_mount)
 
-    var right_grip := Node3D.new()
-    right_grip.position = Vector3(0.164, 0.005, 0.0)
-    _steering_wheel.add_child(right_grip)
-    var rg := _load_glb("res://models/racing_glove_right.glb")
-    if rg != null:
-        right_grip.add_child(rg)
-    _right_wrist_marker = Node3D.new()
-    _right_wrist_marker.position = Vector3(0.022, -0.018, 0.118)
-    right_grip.add_child(_right_wrist_marker)
+	_steering_wheel = Node3D.new()
+	_wheel_mount.add_child(_steering_wheel)
 
+	var sw: Node3D = _load_glb("res://models/steering_wheel.glb")
+	if sw != null:
+		_steering_wheel.add_child(sw)
 
-func _build_racing_suit_arms() -> void:
-    # Гладкие скульптурные рукава гоночного комбинезона с текстурой Nomex и контровым светом
-    var suit_red := StandardMaterial3D.new()
-    suit_red.albedo_color = Color(0.82, 0.11, 0.13)
-    suit_red.roughness = 0.72
-    suit_red.normal_enabled = true
-    suit_red.normal_texture = _fabric_normal_tex
-    suit_red.normal_scale = 0.45
-    suit_red.rim_enabled = true
-    suit_red.rim = 0.28
-    suit_red.rim_tint = 0.25
+	var col: Node3D = _load_glb("res://models/steering_column.glb")
+	if col != null:
+		_steering_wheel.add_child(col)
 
-    var suit_navy := StandardMaterial3D.new()
-    suit_navy.albedo_color = Color(0.09, 0.13, 0.21)
-    suit_navy.roughness = 0.74
-    suit_navy.normal_enabled = true
-    suit_navy.normal_texture = _fabric_normal_tex
-    suit_navy.normal_scale = 0.45
-    suit_navy.rim_enabled = true
-    suit_navy.rim = 0.24
+	var left_grip := Node3D.new()
+	left_grip.position = GRIP_OFFSET_L
+	_steering_wheel.add_child(left_grip)
+	var lg: Node3D = _load_glb("res://models/racing_glove_left.glb")
+	if lg != null:
+		left_grip.add_child(lg)
 
-    var cuff_dark := StandardMaterial3D.new()
-    cuff_dark.albedo_color = Color(0.07, 0.08, 0.10)
-    cuff_dark.roughness = 0.80
-    cuff_dark.normal_enabled = true
-    cuff_dark.normal_texture = _fabric_normal_tex
-    cuff_dark.normal_scale = 0.55
+	var right_grip := Node3D.new()
+	right_grip.position = GRIP_OFFSET_R
+	_steering_wheel.add_child(right_grip)
+	var rg: Node3D = _load_glb("res://models/racing_glove_right.glb")
+	if rg != null:
+		right_grip.add_child(rg)
 
-    var stripe_white := StandardMaterial3D.new()
-    stripe_white.albedo_color = Color(0.92, 0.94, 0.96)
-    stripe_white.roughness = 0.65
-    stripe_white.normal_enabled = true
-    stripe_white.normal_texture = _fabric_normal_tex
-    stripe_white.normal_scale = 0.35
+	# Рулевые тяги (обновляются каждый кадр между сошкой и поворотными кулаками)
+	_tie_rod_l = _load_glb("res://models/tie_rod.glb")
+	if _tie_rod_l != null:
+		add_child(_tie_rod_l)
+	_tie_rod_r = _load_glb("res://models/tie_rod.glb")
+	if _tie_rod_r != null:
+		add_child(_tie_rod_r)
 
-    for side in [-1, 1]:
-        var upper := _make_capsule_segment(0.056, suit_navy)
-        var fore := _make_capsule_segment(0.044, suit_red)
+	# Подвижные педали
+	_gas_pedal = Node3D.new()
+	_gas_pedal.position = GAS_HINGE
+	_gas_pedal.rotation.x = deg_to_rad(PEDAL_REST_DEG)
+	add_child(_gas_pedal)
+	var pg: Node3D = _load_glb("res://models/pedal_gas.glb")
+	if pg != null:
+		_gas_pedal.add_child(pg)
 
-        var stripe := MeshInstance3D.new()
-        var stm := CylinderMesh.new()
-        stm.top_radius = 0.0455
-        stm.bottom_radius = 0.0455
-        stm.height = 0.16
-        stm.radial_segments = 24
-        stm.material = stripe_white
-        stripe.mesh = stm
-        stripe.position = Vector3(0.0, 0.06, 0.0)
-        fore.add_child(stripe)
-
-        var cuff := MeshInstance3D.new()
-        var cm := CylinderMesh.new()
-        cm.top_radius = 0.040
-        cm.bottom_radius = 0.043
-        cm.height = 0.055
-        cm.radial_segments = 24
-        cm.material = cuff_dark
-        cuff.mesh = cm
-
-        add_child(upper)
-        add_child(fore)
-        add_child(cuff)
-
-        if side < 0:
-            _l_upper_arm = upper
-            _l_forearm = fore
-            _l_cuff = cuff
-        else:
-            _r_upper_arm = upper
-            _r_forearm = fore
-            _r_cuff = cuff
+	_brake_pedal = Node3D.new()
+	_brake_pedal.position = BRAKE_HINGE
+	_brake_pedal.rotation.x = deg_to_rad(PEDAL_REST_DEG)
+	add_child(_brake_pedal)
+	var pb: Node3D = _load_glb("res://models/pedal_brake.glb")
+	if pb != null:
+		_brake_pedal.add_child(pb)
 
 
-func _make_capsule_segment(radius: float, mat: StandardMaterial3D) -> MeshInstance3D:
-    var mi := MeshInstance3D.new()
-    var cap := CapsuleMesh.new()
-    cap.radius = radius
-    cap.height = 1.0
-    cap.radial_segments = 24
-    cap.rings = 10
-    cap.material = mat
-    mi.mesh = cap
-    return mi
+func _build_driver_rig() -> void:
+	_driver_torso = _load_glb("res://models/driver_torso.glb")
+	if _driver_torso != null:
+		add_child(_driver_torso)
+
+	_l_upper_arm = _load_glb("res://models/driver_upper_arm.glb")
+	_l_forearm = _load_glb("res://models/driver_forearm.glb")
+	_r_upper_arm = _load_glb("res://models/driver_upper_arm.glb")
+	_r_forearm = _load_glb("res://models/driver_forearm.glb")
+
+	_l_thigh = _load_glb("res://models/driver_thigh.glb")
+	_l_shin = _load_glb("res://models/driver_shin.glb")
+	_l_foot = _load_glb("res://models/driver_foot_left.glb")
+	_r_thigh = _load_glb("res://models/driver_thigh.glb")
+	_r_shin = _load_glb("res://models/driver_shin.glb")
+	_r_foot = _load_glb("res://models/driver_foot_right.glb")
+
+	for part in [
+		_l_upper_arm, _l_forearm, _r_upper_arm, _r_forearm,
+		_l_thigh, _l_shin, _l_foot, _r_thigh, _r_shin, _r_foot,
+	]:
+		if part != null:
+			add_child(part)
 
 
-func _place_segment(seg: MeshInstance3D, a: Vector3, b: Vector3, pad: float = 0.04) -> void:
-    var diff: Vector3 = b - a
-    var length: float = maxf(0.02, diff.length())
-    var dir: Vector3 = diff / length
-    var up_ref: Vector3 = Vector3.FORWARD if absf(dir.dot(Vector3.UP)) > 0.96 else Vector3.UP
-    var x_axis: Vector3 = up_ref.cross(dir).normalized()
-    var z_axis: Vector3 = x_axis.cross(dir).normalized()
-    seg.transform = Transform3D(
-        Basis(x_axis, dir * (length + pad), z_axis),
-        (a + b) * 0.5
-    )
+func _solve_two_bone_ik(root: Vector3, target: Vector3, len_a: float, len_b: float, pole_hint: Vector3) -> Vector3:
+	var to_target: Vector3 = target - root
+	var raw_dist: float = to_target.length()
+	var min_dist: float = maxf(0.02, absf(len_a - len_b) + 0.01)
+	var max_dist: float = maxf(min_dist + 0.01, (len_a + len_b) - 0.004)
+	var dist: float = clampf(raw_dist, min_dist, max_dist)
+	var dir: Vector3 = to_target / maxf(0.0001, raw_dist)
+
+	var bend_dir: Vector3 = pole_hint - dir * pole_hint.dot(dir)
+	if bend_dir.length_squared() < 0.0001:
+		bend_dir = Vector3.UP.cross(dir)
+		if bend_dir.length_squared() < 0.0001:
+			bend_dir = Vector3.RIGHT.cross(dir)
+	bend_dir = bend_dir.normalized()
+
+	var cos_angle: float = clampf((len_a * len_a + dist * dist - len_b * len_b) / (2.0 * len_a * dist), -1.0, 1.0)
+	var along: float = len_a * cos_angle
+	var perp: float = sqrt(maxf(0.0, len_a * len_a - along * along))
+	return root + dir * along + bend_dir * perp
 
 
-func _update_arms() -> void:
-    if _left_wrist_marker == null or _right_wrist_marker == null:
-        return
-    var l_shoulder := Vector3(-0.27, 0.56, 0.36)
-    var r_shoulder := Vector3(0.27, 0.56, 0.36)
+func _place_limb_segment(seg: Node3D, a: Vector3, b: Vector3, pole_up: Vector3, rest_len: float) -> void:
+	if seg == null:
+		return
+	var diff: Vector3 = b - a
+	var length: float = maxf(0.04, diff.length())
+	var forward_dir: Vector3 = diff / length
+	var z_axis: Vector3 = -forward_dir
+	var up_ref: Vector3 = pole_up if absf(z_axis.dot(pole_up)) < 0.95 else Vector3.RIGHT
+	var x_axis: Vector3 = up_ref.cross(z_axis).normalized()
+	var y_axis: Vector3 = z_axis.cross(x_axis).normalized()
+	seg.transform = Transform3D(
+		Basis(x_axis, y_axis, z_axis * (length / rest_len)),
+		a
+	)
 
-    var l_wrist: Vector3 = to_local(_left_wrist_marker.global_position)
-    var r_wrist: Vector3 = to_local(_right_wrist_marker.global_position)
 
-    var l_elbow: Vector3 = (l_shoulder + l_wrist) * 0.5 + Vector3(-0.085, -0.095, 0.03)
-    var r_elbow: Vector3 = (r_shoulder + r_wrist) * 0.5 + Vector3(0.085, -0.095, 0.03)
+func _place_tie_rod(rod: Node3D, p_a: Vector3, p_b: Vector3) -> void:
+	if rod == null:
+		return
+	var diff: Vector3 = p_b - p_a
+	var length: float = maxf(0.05, diff.length())
+	var z_axis: Vector3 = diff / length
+	var up_ref: Vector3 = Vector3.UP if absf(z_axis.dot(Vector3.UP)) < 0.96 else Vector3.RIGHT
+	var x_axis: Vector3 = up_ref.cross(z_axis).normalized()
+	var y_axis: Vector3 = z_axis.cross(x_axis).normalized()
+	rod.transform = Transform3D(
+		Basis(x_axis, y_axis, z_axis * (length / TIE_ROD_NOMINAL_LEN)),
+		(p_a + p_b) * 0.5
+	)
 
-    _place_segment(_l_upper_arm, l_shoulder, l_elbow, 0.08)
-    _place_segment(_l_forearm, l_elbow, l_wrist, 0.06)
-    _l_cuff.position = l_wrist
-    _l_cuff.basis = _l_forearm.basis.orthonormalized()
 
-    _place_segment(_r_upper_arm, r_shoulder, r_elbow, 0.08)
-    _place_segment(_r_forearm, r_elbow, r_wrist, 0.06)
-    _r_cuff.position = r_wrist
-    _r_cuff.basis = _r_forearm.basis.orthonormalized()
+func _update_steering_linkage() -> void:
+	if _wheel_mount == null or _steering_wheel == null or _front_pivot_l == null or _front_pivot_r == null:
+		return
+	var col_xform: Transform3D = _wheel_mount.transform * _steering_wheel.transform
+	var pitman_l: Vector3 = col_xform * PITMAN_EAR_L
+	var pitman_r: Vector3 = col_xform * PITMAN_EAR_R
+	var knuckle_l: Vector3 = _front_pivot_l.transform * KNUCKLE_BJ_IN_PIVOT_L
+	var knuckle_r: Vector3 = _front_pivot_r.transform * KNUCKLE_BJ_IN_PIVOT_R
+	_place_tie_rod(_tie_rod_l, pitman_l, knuckle_l)
+	_place_tie_rod(_tie_rod_r, pitman_r, knuckle_r)
+
+
+func _update_driver_ik() -> void:
+	if _wheel_mount == null or _steering_wheel == null:
+		return
+
+	# Лёгкое смещение корпуса от поперечных и продольных перегрузок
+	var sway_x: float = clampf(-lateral_g * 0.014, -0.018, 0.018)
+	var sway_z: float = clampf(-longitudinal_g * 0.018, -0.016, 0.018)
+	if _driver_torso != null:
+		_driver_torso.position = Vector3(sway_x, 0.0, sway_z)
+		_driver_torso.rotation.z = clampf(-lateral_g * 0.045, -0.06, 0.06)
+
+	# --- Руки (2-bone IK к запястьям на ободе руля) ---
+	var col_xform: Transform3D = _wheel_mount.transform * _steering_wheel.transform
+	var l_wrist: Vector3 = col_xform * (GRIP_OFFSET_L + WRIST_MARKER_L)
+	var r_wrist: Vector3 = col_xform * (GRIP_OFFSET_R + WRIST_MARKER_R)
+
+	# Плечи слегка тянутся за верхними точками руля при сильном вывороте
+	var reach_l: float = clampf(-l_wrist.z - 0.16, 0.0, 0.09)
+	var reach_r: float = clampf(-r_wrist.z - 0.16, 0.0, 0.09)
+	var l_shoulder: Vector3 = Vector3(-0.215 + sway_x, 0.475, 0.125 + sway_z - reach_l * 0.55)
+	var r_shoulder: Vector3 = Vector3(0.215 + sway_x, 0.475, 0.125 + sway_z - reach_r * 0.55)
+
+	var l_elbow: Vector3 = _solve_two_bone_ik(
+		l_shoulder,
+		l_wrist,
+		UPPER_ARM_LEN,
+		FOREARM_LEN,
+		Vector3(-0.85, -0.50, 0.24)
+	)
+	var r_elbow: Vector3 = _solve_two_bone_ik(
+		r_shoulder,
+		r_wrist,
+		UPPER_ARM_LEN,
+		FOREARM_LEN,
+		Vector3(0.85, -0.50, 0.24)
+	)
+
+	_place_limb_segment(_l_upper_arm, l_shoulder, l_elbow, Vector3.UP, UPPER_ARM_LEN)
+	_place_limb_segment(_l_forearm, l_elbow, l_wrist, Vector3.UP, FOREARM_LEN)
+	_place_limb_segment(_r_upper_arm, r_shoulder, r_elbow, Vector3.UP, UPPER_ARM_LEN)
+	_place_limb_segment(_r_forearm, r_elbow, r_wrist, Vector3.UP, FOREARM_LEN)
+
+	# --- Ноги и педали (2-bone IK) ---
+	if _gas_pedal != null:
+		_gas_pedal.rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESS_DEG, _throttle_smooth))
+	if _brake_pedal != null:
+		_brake_pedal.rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESS_DEG, _brake_smooth))
+
+	var l_hip: Vector3 = Vector3(-0.112 + sway_x * 0.5, 0.195, 0.025 + sway_z * 0.4)
+	var r_hip: Vector3 = Vector3(0.112 + sway_x * 0.5, 0.195, 0.025 + sway_z * 0.4)
+
+	var l_ankle: Vector3 = _place_foot_on_pedal(_l_foot, _brake_pedal, BRAKE_CONTACT_LOCAL, _brake_smooth, deg_to_rad(6.0))
+	var r_ankle: Vector3 = _place_foot_on_pedal(_r_foot, _gas_pedal, GAS_CONTACT_LOCAL, _throttle_smooth, deg_to_rad(-6.0))
+
+	var l_knee: Vector3 = _solve_two_bone_ik(
+		l_hip,
+		l_ankle,
+		THIGH_LEN,
+		SHIN_LEN,
+		Vector3(-0.28, 0.96, 0.08)
+	)
+	var r_knee: Vector3 = _solve_two_bone_ik(
+		r_hip,
+		r_ankle,
+		THIGH_LEN,
+		SHIN_LEN,
+		Vector3(0.28, 0.96, 0.08)
+	)
+
+	_place_limb_segment(_l_thigh, l_hip, l_knee, Vector3.UP, THIGH_LEN)
+	_place_limb_segment(_l_shin, l_knee, l_ankle, Vector3.UP, SHIN_LEN)
+	_place_limb_segment(_r_thigh, r_hip, r_knee, Vector3.UP, THIGH_LEN)
+	_place_limb_segment(_r_shin, r_knee, r_ankle, Vector3.UP, SHIN_LEN)
+
+
+func _place_foot_on_pedal(foot_node: Node3D, pedal_node: Node3D, contact_local: Vector3, press_amount: float, splay_yaw: float) -> Vector3:
+	if pedal_node == null:
+		return Vector3.ZERO
+	var contact_kart: Vector3 = pedal_node.transform * contact_local
+	var pitch_rad: float = deg_to_rad(lerpf(FOOT_REST_PITCH_DEG, FOOT_PRESS_PITCH_DEG, press_amount))
+	var foot_basis: Basis = Basis.from_euler(Vector3(pitch_rad, splay_yaw, 0.0))
+	var ankle: Vector3 = contact_kart - (foot_basis * FOOT_BALL_LOCAL)
+	var heel_y: float = ankle.y + (foot_basis * FOOT_HEEL_LOCAL).y
+	if heel_y < FLOOR_TOP_Y:
+		ankle.y += (FLOOR_TOP_Y - heel_y)
+	if foot_node != null:
+		foot_node.transform = Transform3D(foot_basis, ankle)
+	return ankle
 
 
 func _build_steering_dash_telemetry() -> void:
-    var dash_root := Node3D.new()
-    dash_root.position = Vector3(0.0, 0.033, 0.0365)
-    _steering_wheel.add_child(dash_root)
+	if _steering_wheel == null:
+		return
+	var dash_root := Node3D.new()
+	dash_root.position = Vector3(0.0, 0.033, 0.0365)
+	_steering_wheel.add_child(dash_root)
 
-    _rpm_led_mats.clear()
-    for i in range(10):
-        var led := MeshInstance3D.new()
-        var qm := QuadMesh.new()
-        qm.size = Vector2(0.0086, 0.0056)
-        var lm := StandardMaterial3D.new()
-        lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-        lm.albedo_color = Color(0.06, 0.12, 0.18)
-        lm.emission_enabled = false
-        lm.emission_energy_multiplier = 2.6
-        qm.material = lm
-        led.mesh = qm
-        led.position = Vector3(-0.049 + float(i) * 0.0109, 0.0255, 0.0)
-        dash_root.add_child(led)
-        _rpm_led_mats.append(lm)
+	_rpm_led_mats.clear()
+	for i in range(10):
+		var led := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.0086, 0.0056)
+		var lm := StandardMaterial3D.new()
+		lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		lm.albedo_color = Color(0.06, 0.12, 0.18)
+		lm.emission_enabled = false
+		lm.emission_energy_multiplier = 2.6
+		qm.material = lm
+		led.mesh = qm
+		led.position = Vector3(-0.049 + float(i) * 0.0109, 0.0255, 0.0)
+		dash_root.add_child(led)
+		_rpm_led_mats.append(lm)
 
-    _dash_speed_label = Label3D.new()
-    _dash_speed_label.position = Vector3(0.0, 0.004, 0.001)
-    _dash_speed_label.text = "00"
-    _dash_speed_label.font_size = 78
-    _dash_speed_label.pixel_size = 0.00042
-    _dash_speed_label.modulate = Color(0.03, 0.08, 0.13)
-    _dash_speed_label.outline_size = 0
-    dash_root.add_child(_dash_speed_label)
+	_dash_speed_label = Label3D.new()
+	_dash_speed_label.position = Vector3(0.0, 0.004, 0.001)
+	_dash_speed_label.text = "00"
+	_dash_speed_label.font_size = 78
+	_dash_speed_label.pixel_size = 0.00042
+	_dash_speed_label.modulate = Color(0.03, 0.08, 0.13)
+	_dash_speed_label.outline_size = 0
+	dash_root.add_child(_dash_speed_label)
 
-    var kmh_sub := Label3D.new()
-    kmh_sub.position = Vector3(0.0, -0.012, 0.001)
-    kmh_sub.text = "KM/H"
-    kmh_sub.font_size = 24
-    kmh_sub.pixel_size = 0.00032
-    kmh_sub.modulate = Color(0.04, 0.14, 0.21)
-    kmh_sub.outline_size = 0
-    dash_root.add_child(kmh_sub)
+	var kmh_sub := Label3D.new()
+	kmh_sub.position = Vector3(0.0, -0.012, 0.001)
+	kmh_sub.text = "KM/H"
+	kmh_sub.font_size = 24
+	kmh_sub.pixel_size = 0.00032
+	kmh_sub.modulate = Color(0.04, 0.14, 0.21)
+	kmh_sub.outline_size = 0
+	dash_root.add_child(kmh_sub)
 
-    _dash_lap_label = Label3D.new()
-    _dash_lap_label.position = Vector3(-0.032, -0.024, 0.001)
-    _dash_lap_label.text = "00:00.00"
-    _dash_lap_label.font_size = 28
-    _dash_lap_label.pixel_size = 0.00028
-    _dash_lap_label.modulate = Color(0.03, 0.09, 0.14)
-    _dash_lap_label.outline_size = 0
-    dash_root.add_child(_dash_lap_label)
+	_dash_lap_label = Label3D.new()
+	_dash_lap_label.position = Vector3(-0.032, -0.024, 0.001)
+	_dash_lap_label.text = "00:00.00"
+	_dash_lap_label.font_size = 28
+	_dash_lap_label.pixel_size = 0.00028
+	_dash_lap_label.modulate = Color(0.03, 0.09, 0.14)
+	_dash_lap_label.outline_size = 0
+	dash_root.add_child(_dash_lap_label)
 
-    _dash_delta_mat = StandardMaterial3D.new()
-    _dash_delta_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    _dash_delta_mat.albedo_color = Color(0.08, 0.18, 0.25)
-    var d_bg := MeshInstance3D.new()
-    var dq := QuadMesh.new()
-    dq.size = Vector2(0.038, 0.014)
-    dq.material = _dash_delta_mat
-    d_bg.mesh = dq
-    d_bg.position = Vector3(0.036, -0.024, 0.0005)
-    dash_root.add_child(d_bg)
+	_dash_delta_mat = StandardMaterial3D.new()
+	_dash_delta_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_dash_delta_mat.albedo_color = Color(0.08, 0.18, 0.25)
+	var d_bg := MeshInstance3D.new()
+	var dq := QuadMesh.new()
+	dq.size = Vector2(0.038, 0.014)
+	dq.material = _dash_delta_mat
+	d_bg.mesh = dq
+	d_bg.position = Vector3(0.036, -0.024, 0.0005)
+	dash_root.add_child(d_bg)
 
-    _dash_delta_label = Label3D.new()
-    _dash_delta_label.position = Vector3(0.036, -0.024, 0.0015)
-    _dash_delta_label.text = "0.00"
-    _dash_delta_label.font_size = 26
-    _dash_delta_label.pixel_size = 0.00028
-    _dash_delta_label.modulate = Color(0.95, 0.98, 1.0)
-    _dash_delta_label.outline_size = 0
-    dash_root.add_child(_dash_delta_label)
+	_dash_delta_label = Label3D.new()
+	_dash_delta_label.position = Vector3(0.036, -0.024, 0.0015)
+	_dash_delta_label.text = "0.00"
+	_dash_delta_label.font_size = 26
+	_dash_delta_label.pixel_size = 0.00028
+	_dash_delta_label.modulate = Color(0.95, 0.98, 1.0)
+	_dash_delta_label.outline_size = 0
+	dash_root.add_child(_dash_delta_label)
 
 
 func _build_spark_fx() -> void:
-    _spark_particles = CPUParticles3D.new()
-    _spark_particles.emitting = false
-    _spark_particles.one_shot = true
-    _spark_particles.explosiveness = 0.92
-    _spark_particles.amount = 18
-    _spark_particles.lifetime = 0.35
-    _spark_particles.direction = Vector3(0.0, 0.6, 1.0)
-    _spark_particles.spread = 65.0
-    _spark_particles.initial_velocity_min = 3.0
-    _spark_particles.initial_velocity_max = 7.5
-    _spark_particles.gravity = Vector3(0.0, -9.8, 0.0)
-    _spark_particles.position = Vector3(0.0, 0.24, -0.82)
+	_spark_particles = CPUParticles3D.new()
+	_spark_particles.emitting = false
+	_spark_particles.one_shot = true
+	_spark_particles.explosiveness = 0.92
+	_spark_particles.amount = 18
+	_spark_particles.lifetime = 0.35
+	_spark_particles.direction = Vector3(0.0, 0.6, 1.0)
+	_spark_particles.spread = 65.0
+	_spark_particles.initial_velocity_min = 3.0
+	_spark_particles.initial_velocity_max = 7.5
+	_spark_particles.gravity = Vector3(0.0, -9.8, 0.0)
+	_spark_particles.position = Vector3(0.0, 0.24, -0.94)
 
-    var smat := StandardMaterial3D.new()
-    smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    smat.albedo_color = Color(1.0, 0.78, 0.24)
-    smat.emission_enabled = true
-    smat.emission = Color(1.0, 0.65, 0.16)
-    smat.emission_energy_multiplier = 3.4
-    var qm := BoxMesh.new()
-    qm.size = Vector3(0.02, 0.02, 0.09)
-    qm.material = smat
-    _spark_particles.mesh = qm
-    add_child(_spark_particles)
+	var smat := StandardMaterial3D.new()
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.albedo_color = Color(1.0, 0.78, 0.24)
+	smat.emission_enabled = true
+	smat.emission = Color(1.0, 0.65, 0.16)
+	smat.emission_energy_multiplier = 3.4
+	var qm := BoxMesh.new()
+	qm.size = Vector3(0.02, 0.02, 0.09)
+	qm.material = smat
+	_spark_particles.mesh = qm
+	add_child(_spark_particles)
 
 
 func calibrate_gyro() -> void:
-    var g: Vector3 = _read_tilt_axis()
-    _gyro_zero = g.y
-    _gyro_ready = true
+	var g: Vector3 = _read_tilt_axis()
+	_gyro_zero = g.y
+	_gyro_ready = true
 
 
 func _read_tilt_axis() -> Vector3:
-    var g: Vector3 = Input.get_gravity()
-    if g.length_squared() < 0.01:
-        g = Input.get_accelerometer()
-    return g
+	var g: Vector3 = Input.get_gravity()
+	if g.length_squared() < 0.01:
+		g = Input.get_accelerometer()
+	return g
+
+
+func apply_collision_impulse(impulse_world: Vector3, hit_pos_world: Vector3) -> void:
+	var dv_x: float = impulse_world.x / total_mass_kg
+	var dv_z: float = impulse_world.z / total_mass_kg
+	velocity.x += dv_x
+	velocity.z += dv_z
+	var imp_h := Vector3(impulse_world.x, 0.0, impulse_world.z)
+	var imp_len: float = imp_h.length()
+	if imp_len > 1.0:
+		var n: Vector3 = imp_h / imp_len
+		var r_vec: Vector3 = hit_pos_world - global_position
+		var yaw_lever: float = r_vec.z * n.x - r_vec.x * n.z
+		var dv_mag: float = sqrt(dv_x * dv_x + dv_z * dv_z)
+		_angular_vel = clampf(_angular_vel + yaw_lever * dv_mag * opponent_yaw_kick, -4.8, 4.8)
+		_grip_loss_timer = maxf(_grip_loss_timer, clampf(dv_mag * 0.055, 0.08, 0.34))
+		if _hit_cooldown <= 0.0:
+			var intensity: float = clampf(dv_mag / (max_speed * 0.65), 0.15, 1.0)
+			wall_hit.emit(intensity)
+			kart_hit.emit(intensity)
+			_hit_cooldown = 0.24
 
 
 func reset_to_start() -> void:
-    global_position = Vector3(0.0, 0.06, 20.0)
-    rotation = Vector3.ZERO
-    velocity = Vector3.ZERO
-    current_forward_speed = 0.0
-    current_side_speed = 0.0
-    _prev_forward_vel = 0.0
-    _prev_side_vel = 0.0
-    longitudinal_g = 0.0
-    lateral_g = 0.0
+	global_position = Vector3(0.0, 0.06, 20.0)
+	rotation = Vector3.ZERO
+	velocity = Vector3.ZERO
+	current_forward_speed = 0.0
+	current_side_speed = 0.0
+	_prev_forward_vel = 0.0
+	_prev_side_vel = 0.0
+	longitudinal_g = 0.0
+	lateral_g = 0.0
+	_angular_vel = 0.0
+	_rear_locked = false
+	_grip_loss_timer = 0.0
+	_hit_cooldown = 0.0
+	_throttle_smooth = 0.0
+	_brake_smooth = 0.0
+	_engine_rpm = engine_idle_rpm
+	_clutch_lock = 0.0
+	current_rpm_ratio = 0.16
+	_update_visuals(0.0)
 
 
 func _physics_process(delta: float) -> void:
-    if _hit_cooldown > 0.0:
-        _hit_cooldown -= delta
+	if _hit_cooldown > 0.0:
+		_hit_cooldown = maxf(0.0, _hit_cooldown - delta)
+	if _grip_loss_timer > 0.0:
+		_grip_loss_timer = maxf(0.0, _grip_loss_timer - delta)
 
-    if controls_paused:
-        return
+	if controls_paused:
+		return
 
-    _read_inputs(delta)
-    _apply_physics(delta)
-    _update_visuals(delta)
+	_read_inputs(delta)
+	_apply_physics(delta)
+	_update_visuals(delta)
 
 
 func _read_inputs(delta: float) -> void:
-    var sm = get_node_or_null("/root/SettingsManager")
-    var steer_mode: int = int(sm.steer_mode) if sm != null else 1
-    var sens: float = float(sm.steer_sensitivity) if sm != null else 1.65
-    var inv: float = -1.0 if (sm != null and bool(sm.gyro_invert)) else 1.0
+	var sm: Node = get_node_or_null("/root/SettingsManager")
+	var steer_mode: int = int(sm.get("steer_mode")) if sm != null else 1
+	var sens: float = float(sm.get("steer_sensitivity")) if sm != null else 1.65
+	var inv: float = -1.0 if (sm != null and bool(sm.get("gyro_invert"))) else 1.0
 
-    var target_steer: float = 0.0
-    if steer_mode == 0 and OS.has_feature("mobile"):
-        var raw: Vector3 = _read_tilt_axis()
-        if not _gyro_ready:
-            _gyro_zero = raw.y
-            _gyro_ready = true
-        var orient: int = DisplayServer.screen_get_orientation()
-        var orient_sign: float = -1.0 if orient == DisplayServer.SCREEN_REVERSE_LANDSCAPE else 1.0
-        var tilt_val: float = (raw.y - _gyro_zero) / 9.81 * 2.4 * sens * inv * orient_sign
-        if absf(tilt_val) < 0.04:
-            tilt_val = 0.0
-        target_steer = clampf(tilt_val, -1.0, 1.0)
-    else:
-        target_steer = slider_steer_value
-        var kb_steer: float = Input.get_axis("ui_left", "ui_right")
-        if absf(kb_steer) > 0.01:
-            target_steer = kb_steer
+	var target_steer: float = 0.0
+	if steer_mode == 0 and OS.has_feature("mobile"):
+		var raw: Vector3 = _read_tilt_axis()
+		if not _gyro_ready:
+			_gyro_zero = raw.y
+			_gyro_ready = true
+		var orient: int = DisplayServer.screen_get_orientation()
+		var orient_sign: float = -1.0 if orient == DisplayServer.SCREEN_REVERSE_LANDSCAPE else 1.0
+		var tilt_val: float = (raw.y - _gyro_zero) / 9.81 * 2.4 * sens * inv * orient_sign
+		if absf(tilt_val) < 0.04:
+			tilt_val = 0.0
+		target_steer = clampf(tilt_val, -1.0, 1.0)
+	else:
+		target_steer = slider_steer_value
+		var kb_steer: float = Input.get_axis("ui_left", "ui_right")
+		if absf(kb_steer) > 0.01:
+			target_steer = kb_steer
 
-    steer_input = lerpf(steer_input, target_steer, clampf(delta * 16.0, 0.0, 1.0))
+	steer_input = lerpf(steer_input, target_steer, clampf(delta * 15.0, 0.0, 1.0))
 
-    var kb_gas: float = 1.0 if (Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)) else 0.0
-    var kb_brk: float = 1.0 if (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) else 0.0
-    throttle_input = maxf(touch_throttle, kb_gas)
-    brake_input = maxf(touch_brake, kb_brk)
+	var kb_gas: float = 1.0 if (Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)) else 0.0
+	var kb_brk: float = 1.0 if (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) else 0.0
+	throttle_input = maxf(touch_throttle, kb_gas)
+	brake_input = maxf(touch_brake, kb_brk)
+
+	_throttle_smooth = lerpf(_throttle_smooth, throttle_input, clampf(delta * 12.0, 0.0, 1.0))
+	_brake_smooth = lerpf(_brake_smooth, brake_input, clampf(delta * 14.0, 0.0, 1.0))
+
+
+func _gx270_torque_curve(rpm: float) -> float:
+	# Кривая крутящего момента Honda GX270 (пик 19.1 Н·м @ 2500 об/мин, 6.3 кВт @ 3600 об/мин, отсечка 3850)
+	if rpm <= 2500.0:
+		var t_low: float = clampf((rpm - engine_idle_rpm) / (2500.0 - engine_idle_rpm), 0.0, 1.0)
+		return engine_peak_torque_nm * lerpf(0.76, 1.0, t_low)
+	if rpm <= 3600.0:
+		var t_mid: float = (rpm - 2500.0) / (3600.0 - 2500.0)
+		return engine_peak_torque_nm * lerpf(1.0, 0.874, t_mid)
+	var t_gov: float = clampf((rpm - 3600.0) / (engine_max_rpm + 90.0 - 3600.0), 0.0, 1.0)
+	return engine_peak_torque_nm * 0.874 * (1.0 - t_gov)
 
 
 func _apply_physics(delta: float) -> void:
-    if not is_on_floor():
-        velocity.y -= _gravity * delta
-    else:
-        velocity.y = 0.0
+	if not is_on_floor():
+		velocity.y -= _gravity * delta
+	else:
+		velocity.y = 0.0
 
-    var forward_dir: Vector3 = -global_transform.basis.z
-    var right_dir: Vector3 = global_transform.basis.x
+	var forward_dir: Vector3 = -global_transform.basis.z
+	var right_dir: Vector3 = global_transform.basis.x
 
-    var forward_vel: float = velocity.dot(forward_dir)
-    var side_vel: float = velocity.dot(right_dir)
+	var forward_vel: float = velocity.dot(forward_dir)
+	var side_vel: float = velocity.dot(right_dir)
 
-    var weight_transfer: float = clampf(brake_input - throttle_input * 0.45, -0.45, 1.0)
-    var dynamic_turn_mult: float = 1.0 + weight_transfer * 0.24
-    var dynamic_grip: float = lateral_grip * (1.0 - weight_transfer * 0.22)
+	# Перенос веса между осями (положительный при торможении -> разгрузка задней оси)
+	var long_accel_est: float = clampf(longitudinal_g * _gravity, -7.5, 7.5)
+	var weight_transfer_n: float = total_mass_kg * (-long_accel_est) * cg_height_m / wheelbase_m
+	var rear_load_n: float = clampf(total_mass_kg * _gravity * (1.0 - front_weight_fraction) - weight_transfer_n, total_mass_kg * _gravity * 0.25, total_mass_kg * _gravity * 0.82)
+	var front_load_ratio: float = clampf(1.0 - (rear_load_n / (total_mass_kg * _gravity)), 0.26, 0.72)
 
-    if throttle_input > 0.0:
-        var spd_ratio: float = clampf(absf(forward_vel) / max_speed, 0.0, 1.0)
-        var torque_curve: float = 1.0 - pow(spd_ratio, 2.1) * 0.68
-        forward_vel += acceleration * torque_curve * throttle_input * delta
+	# Обороты и центробежное сцепление (минимум торможения двигателем под сброс газа)
+	var final_ratio: float = 3.11
+	var wheel_rpm: float = absf(forward_vel) / (TAU * REAR_WHEEL_RADIUS) * 60.0
+	var driven_rpm: float = wheel_rpm * final_ratio
+	# Анти-газ/тормоз (характерно для прокатного Sodi RT10 при сильном нажатии тормоза)
+	var eff_throttle: float = _throttle_smooth
+	if _brake_smooth > 0.25:
+		eff_throttle *= clampf(1.0 - (_brake_smooth - 0.25) * 1.4, 0.0, 1.0)
 
-    if brake_input > 0.0:
-        if forward_vel > 0.45:
-            forward_vel -= brake_force * brake_input * delta
-        else:
-            forward_vel = maxf(forward_vel - brake_force * 0.35 * brake_input * delta, -4.5)
-    elif throttle_input <= 0.0:
-        forward_vel = move_toward(forward_vel, 0.0, 3.0 * delta)
+	var target_rpm: float = maxf(engine_idle_rpm, driven_rpm)
+	if eff_throttle > 0.02:
+		target_rpm = maxf(target_rpm, lerpf(engine_idle_rpm, clutch_lock_rpm + 220.0, eff_throttle))
+	_engine_rpm = lerpf(_engine_rpm, clampf(target_rpm, engine_idle_rpm, engine_max_rpm + 90.0), clampf(delta * 8.5, 0.0, 1.0))
+	_clutch_lock = clampf((_engine_rpm - clutch_engage_rpm) / (clutch_lock_rpm - clutch_engage_rpm), 0.0, 1.0)
 
-    forward_vel -= forward_vel * absf(forward_vel) * drag_coeff * delta
+	# Тяга двигателя
+	if eff_throttle > 0.01 and forward_vel >= -0.4:
+		var eng_tq: float = _gx270_torque_curve(_engine_rpm)
+		var wheel_force: float = (eng_tq * final_ratio / REAR_WHEEL_RADIUS) * eff_throttle * lerpf(0.55, 1.0, _clutch_lock) * drivetrain_boost
+		var gov_fade: float = clampf(1.0 - pow(clampf(forward_vel / max_speed, 0.0, 1.0), 4.0), 0.0, 1.0)
+		forward_vel += (wheel_force * gov_fade / total_mass_kg) * delta
 
-    var speed_factor: float = clampf(absf(forward_vel) / 2.8, 0.0, 1.0)
-    var turn_dir: float = 1.0 if forward_vel >= -0.1 else -1.0
-    rotate_y(-steer_input * steering_speed * speed_factor * dynamic_turn_mult * turn_dir * delta)
+	# Задний гидравлический дисковый тормоз + блокировка задней оси
+	_rear_locked = false
+	if _brake_smooth > 0.01:
+		if forward_vel > 0.35:
+			var max_rear_brake_n: float = rear_load_n * tire_mu
+			var req_brake_n: float = max_rear_brake_n * 1.18 * _brake_smooth
+			if req_brake_n > max_rear_brake_n * 0.96 and forward_vel > 3.2 and (absf(steer_input) > 0.22 or _brake_smooth > 0.92):
+				_rear_locked = true
+			var applied_brake_n: float = minf(req_brake_n, max_rear_brake_n)
+			if _rear_locked:
+				applied_brake_n *= 0.84 # Скользящий слик тормозит хуже грани блокировки
+			forward_vel -= (applied_brake_n / total_mass_kg) * delta
+			if forward_vel < 0.0:
+				forward_vel = 0.0
+		elif throttle_input <= 0.05:
+			# Медленный откат / задний ход (чтобы не застрять носом в стене)
+			forward_vel = maxf(forward_vel - 2.6 * _brake_smooth * delta, -3.2)
 
-    var slip_factor: float = clampf(absf(side_vel) * 0.42, 0.0, 1.0)
-    var grip_force: float = lerpf(dynamic_grip * 1.35, dynamic_grip * 0.72, slip_factor)
-    side_vel = move_toward(side_vel, 0.0, grip_force * delta * maxf(1.0, absf(side_vel) * 0.42))
+	# Сопротивление качению и аэродинамика (торможения двигателем почти нет — накат свободный!)
+	var roll_n: float = total_mass_kg * _gravity * rolling_resistance_coeff
+	var engine_drag_n: float = 28.0 * _clutch_lock if eff_throttle <= 0.02 else 0.0
+	var aero_n: float = aero_drag_factor * forward_vel * absf(forward_vel)
+	if absf(forward_vel) > 0.05:
+		var sign_v: float = 1.0 if forward_vel > 0.0 else -1.0
+		var drag_decel: float = (roll_n + engine_drag_n + absf(aero_n)) / total_mass_kg
+		forward_vel = move_toward(forward_vel, 0.0, drag_decel * delta)
+		if sign_v < 0.0 and forward_vel > 0.0:
+			forward_vel = 0.0
+	elif eff_throttle <= 0.02 and _brake_smooth <= 0.02:
+		forward_vel = 0.0
 
-    if delta > 0.0:
-        longitudinal_g = lerpf(longitudinal_g, (forward_vel - _prev_forward_vel) / delta / _gravity, 0.16)
-        lateral_g = lerpf(lateral_g, (side_vel - _prev_side_vel) / delta / _gravity, 0.16)
-    _prev_forward_vel = forward_vel
-    _prev_side_vel = side_vel
+	# Поворачиваемость (передние колёса грузятся при торможении и слегка разгружаются под полным газом)
+	var front_bite_mult: float = clampf(lerpf(0.84, 1.24, (front_load_ratio - 0.34) / 0.24), 0.84, 1.24)
+	var speed_factor: float = clampf(absf(forward_vel) / 2.6, 0.0, 1.0)
+	var turn_dir: float = 1.0 if forward_vel >= -0.1 else -1.0
+	var steer_yaw_rate: float = -steer_input * steering_speed * speed_factor * front_bite_mult * turn_dir
 
-    forward_dir = -global_transform.basis.z
-    right_dir = global_transform.basis.x
-    var h_vel: Vector3 = forward_dir * forward_vel + right_dir * side_vel
-    velocity.x = h_vel.x
-    velocity.z = h_vel.z
+	# Затухание углового импульса после ударов и лёгкий снос кормы при блокировке тормоза
+	var impact_damp: float = 5.4 if _grip_loss_timer > 0.0 else 8.8
+	_angular_vel = move_toward(_angular_vel, 0.0, impact_damp * delta)
+	var lock_oversteer: float = -steer_input * 0.65 * clampf(absf(forward_vel) / 10.0, 0.0, 1.0) if _rear_locked else 0.0
+	rotate_y((steer_yaw_rate + _angular_vel + lock_oversteer) * delta)
 
-    var prev_speed: float = h_vel.length()
-    move_and_slide()
+	# Боковое сцепление + потеря скорости на скольжении (ключевая особенность реального карта)
+	var impact_grip_mult: float = 0.58 if _grip_loss_timer > 0.0 else 1.0
+	var lock_grip_mult: float = 0.48 if _rear_locked else 1.0
+	var slip_ratio: float = clampf(absf(side_vel) * 0.40, 0.0, 1.0)
+	var grip_force: float = lerpf(lateral_grip * 1.28, lateral_grip * 0.66, slip_ratio) * impact_grip_mult * lock_grip_mult
+	side_vel = move_toward(side_vel, 0.0, grip_force * delta * maxf(1.0, absf(side_vel) * 0.38))
 
-    for i in range(get_slide_collision_count()):
-        var col := get_slide_collision(i)
-        if absf(col.get_normal().y) < 0.45 and _hit_cooldown <= 0.0:
-            var impact: float = clampf(prev_speed / max_speed, 0.15, 1.0)
-            if prev_speed > 2.5:
-                wall_hit.emit(impact)
-                if _spark_particles != null:
-                    _spark_particles.global_position = col.get_position() + Vector3(0.0, 0.15, 0.0)
-                    _spark_particles.restart()
-                _hit_cooldown = 0.28
+	var scrub_loss: float = absf(side_vel) * clampf(absf(side_vel) * 0.32, 0.0, 2.6)
+	if absf(forward_vel) > 0.2:
+		forward_vel = move_toward(forward_vel, 0.0, scrub_loss * delta)
 
-    forward_vel = velocity.dot(forward_dir)
-    side_vel = velocity.dot(right_dir)
-    current_forward_speed = forward_vel
-    current_side_speed = side_vel
-    current_rpm_ratio = clampf(absf(forward_vel) / maxf(1.0, max_speed), 0.12, 1.0)
+	# Перегрузка для камеры и переноса веса
+	if delta > 0.0001:
+		var inst_long_g: float = clampf((forward_vel - _prev_forward_vel) / delta / _gravity, -2.5, 2.5)
+		var inst_lat_g: float = clampf((side_vel - _prev_side_vel) / delta / _gravity, -2.5, 2.5)
+		longitudinal_g = lerpf(longitudinal_g, inst_long_g, 0.18)
+		lateral_g = lerpf(lateral_g, inst_lat_g, 0.18)
+
+	forward_dir = -global_transform.basis.z
+	right_dir = global_transform.basis.x
+	var pre_h_vel: Vector3 = forward_dir * forward_vel + right_dir * side_vel
+	velocity.x = pre_h_vel.x
+	velocity.z = pre_h_vel.z
+
+	move_and_slide()
+
+	# --- Реалистичный импульсный отскок, разворачивающий момент и трение об ограду / соперников ---
+	var col_count: int = get_slide_collision_count()
+	if col_count > 0:
+		var cur_vel: Vector3 = Vector3(pre_h_vel.x, 0.0, pre_h_vel.z)
+		var resolved_any: bool = false
+		var best_impact: float = 0.0
+		var hit_is_opponent: bool = false
+		var hit_world_pos: Vector3 = global_position
+		var seen_ids: Array[int] = []
+
+		for i in range(col_count):
+			var col: KinematicCollision3D = get_slide_collision(i)
+			if col == null:
+				continue
+			var raw_n: Vector3 = col.get_normal()
+			if absf(raw_n.y) >= 0.45:
+				continue
+			var cid: int = col.get_collider_id()
+			if seen_ids.has(cid):
+				continue
+			seen_ids.append(cid)
+
+			var n: Vector3 = Vector3(raw_n.x, 0.0, raw_n.z).normalized()
+			if n.length_squared() < 0.01:
+				continue
+			var hit_pos: Vector3 = col.get_position()
+			var r_vec: Vector3 = hit_pos - global_position
+			var yaw_lever: float = r_vec.z * n.x - r_vec.x * n.z
+
+			var collider_obj: Object = col.get_collider()
+			var is_opp: bool = false
+			if collider_obj is Node:
+				var cnode: Node = collider_obj as Node
+				is_opp = cnode.is_in_group("opponent_kart") or (collider_obj is CharacterBody3D and cnode != self)
+
+			if is_opp:
+				var opp_body: Node = collider_obj as Node
+				var opp_mass: float = total_mass_kg
+				var opp_mass_var: Variant = opp_body.get("total_mass_kg")
+				if opp_mass_var != null:
+					opp_mass = maxf(60.0, float(opp_mass_var))
+				var opp_vel_raw: Variant = opp_body.get("velocity")
+				var opp_vel := Vector3.ZERO
+				if opp_vel_raw is Vector3:
+					var ov: Vector3 = opp_vel_raw
+					opp_vel = Vector3(ov.x, 0.0, ov.z)
+				var v_rel: Vector3 = cur_vel - opp_vel
+				var v_rel_n: float = v_rel.dot(n)
+				if v_rel_n < -0.25:
+					var inv_mass_sum: float = (1.0 / total_mass_kg) + (1.0 / opp_mass)
+					var j_imp: float = -(1.0 + kart_restitution) * v_rel_n / inv_mass_sum
+					var dv_player: Vector3 = n * (j_imp / total_mass_kg)
+					var v_rel_t: Vector3 = v_rel - n * v_rel_n
+					cur_vel = cur_vel + dv_player - v_rel_t * 0.16
+
+					if opp_body.has_method("apply_collision_impulse"):
+						opp_body.call("apply_collision_impulse", -n * j_imp, hit_pos)
+					elif opp_body is CharacterBody3D:
+						var cb: CharacterBody3D = opp_body as CharacterBody3D
+						cb.velocity.x -= n.x * (j_imp / opp_mass)
+						cb.velocity.z -= n.z * (j_imp / opp_mass)
+
+					var dv_mag: float = dv_player.length()
+					_angular_vel = clampf(_angular_vel + yaw_lever * dv_mag * opponent_yaw_kick, -4.8, 4.8)
+					_grip_loss_timer = maxf(_grip_loss_timer, clampf(dv_mag * 0.055, 0.08, 0.34))
+					_engine_rpm = maxf(engine_idle_rpm, _engine_rpm - dv_mag * 45.0)
+					var imp_norm: float = clampf(absf(v_rel_n) / (max_speed * 0.85), 0.15, 1.0)
+					if imp_norm > best_impact:
+						best_impact = imp_norm
+						hit_world_pos = hit_pos
+						hit_is_opponent = true
+					resolved_any = true
+			else:
+				var v_n: float = cur_vel.dot(n)
+				if v_n < -0.25:
+					var approach: float = -v_n
+					var v_t: Vector3 = cur_vel - n * v_n
+					var eff_rest: float = lerpf(wall_restitution, wall_restitution * 0.65, clampf(approach / 16.0, 0.0, 1.0))
+					var scrub: float = clampf(wall_friction * (approach / 8.0), 0.06, 0.48)
+					cur_vel = v_t * (1.0 - scrub) + n * (approach * eff_rest)
+					global_position += n * 0.006
+
+					_angular_vel = clampf(_angular_vel + yaw_lever * approach * wall_yaw_kick, -4.8, 4.8)
+					_grip_loss_timer = maxf(_grip_loss_timer, clampf(approach * 0.045, 0.08, 0.36))
+					_engine_rpm = maxf(engine_idle_rpm, _engine_rpm - approach * 65.0)
+
+					var imp_norm: float = clampf(approach / (max_speed * 0.80), 0.15, 1.0)
+					if imp_norm > best_impact:
+						best_impact = imp_norm
+						hit_world_pos = hit_pos
+						hit_is_opponent = false
+					resolved_any = true
+				elif v_n < 0.0:
+					var v_t_scrape: Vector3 = cur_vel - n * v_n
+					cur_vel = v_t_scrape * 0.985
+					resolved_any = true
+
+		if resolved_any:
+			velocity.x = cur_vel.x
+			velocity.z = cur_vel.z
+			if best_impact > 0.14 and _hit_cooldown <= 0.0:
+				wall_hit.emit(best_impact)
+				if hit_is_opponent:
+					kart_hit.emit(best_impact)
+				if _spark_particles != null and not hit_is_opponent and best_impact > 0.25:
+					_spark_particles.global_position = hit_world_pos + Vector3(0.0, 0.15, 0.0)
+					_spark_particles.restart()
+				_hit_cooldown = 0.24
+
+	forward_vel = velocity.dot(forward_dir)
+	side_vel = velocity.dot(right_dir)
+	_prev_forward_vel = forward_vel
+	_prev_side_vel = side_vel
+	current_forward_speed = forward_vel
+	current_side_speed = side_vel
+	current_rpm_ratio = clampf((_engine_rpm - engine_idle_rpm) / (engine_max_rpm - engine_idle_rpm), 0.10, 1.0)
 
 
 func _update_visuals(delta: float) -> void:
-    if _steering_wheel != null:
-        var target_z: float = deg_to_rad(-steer_input * max_wheel_angle_deg)
-        _steering_wheel.rotation.z = lerpf(_steering_wheel.rotation.z, target_z, clampf(delta * 18.0, 0.0, 1.0))
+	if _steering_wheel != null:
+		_wheel_bump_phase += delta * 28.0
+		var road_kick: float = sin(_wheel_bump_phase) * clampf(absf(current_forward_speed) / max_speed, 0.0, 1.0) * 0.008
+		if _grip_loss_timer > 0.0:
+			road_kick += sin(_wheel_bump_phase * 2.1) * 0.032
+		var target_z: float = deg_to_rad(-steer_input * max_wheel_angle_deg) + road_kick
+		_steering_wheel.rotation.z = lerpf(_steering_wheel.rotation.z, target_z, clampf(delta * 18.0, 0.0, 1.0) if delta > 0.0 else 1.0)
 
-    var wheel_yaw: float = deg_to_rad(-steer_input * 26.0)
-    if _front_pivot_l != null:
-        _front_pivot_l.rotation.y = wheel_yaw
-    if _front_pivot_r != null:
-        _front_pivot_r.rotation.y = wheel_yaw
-    var spin_delta: float = -current_forward_speed / 0.135 * delta
-    if _front_spin_l != null:
-        _front_spin_l.rotate_x(spin_delta)
-    if _front_spin_r != null:
-        _front_spin_r.rotate_x(spin_delta)
+	# Геометрия Аккермана на передних кулаках
+	var yaw_l: float
+	var yaw_r: float
+	if steer_input >= 0.0:
+		yaw_r = -deg_to_rad(steer_input * max_inner_steer_deg)
+		yaw_l = -deg_to_rad(steer_input * max_outer_steer_deg)
+	else:
+		yaw_l = -deg_to_rad(steer_input * max_inner_steer_deg)
+		yaw_r = -deg_to_rad(steer_input * max_outer_steer_deg)
 
-    _update_arms()
+	if _front_pivot_l != null:
+		_front_pivot_l.rotation.y = yaw_l
+	if _front_pivot_r != null:
+		_front_pivot_r.rotation.y = yaw_r
 
-    if _dash_speed_label != null:
-        _dash_speed_label.text = "%02d" % roundi(get_speed_kmh())
+	if delta > 0.0:
+		var front_spin_delta: float = -current_forward_speed / FRONT_WHEEL_RADIUS * delta
+		if _front_spin_l != null:
+			_front_spin_l.rotate_x(front_spin_delta)
+		if _front_spin_r != null:
+			_front_spin_r.rotate_x(front_spin_delta)
 
-    var lit_count: int = roundi(current_rpm_ratio * 10.0)
-    for i in range(_rpm_led_mats.size()):
-        if i < lit_count:
-            var c: Color
-            if i < 4:
-                c = Color(0.14, 0.94, 0.34)
-            elif i < 7:
-                c = Color(0.98, 0.84, 0.10)
-            else:
-                c = Color(0.98, 0.16, 0.16)
-            _rpm_led_mats[i].albedo_color = c
-            _rpm_led_mats[i].emission_enabled = true
-            _rpm_led_mats[i].emission = c
-        else:
-            _rpm_led_mats[i].albedo_color = Color(0.06, 0.12, 0.18)
-            _rpm_led_mats[i].emission_enabled = false
+		if not _rear_locked:
+			var rear_spin_delta: float = -current_forward_speed / REAR_WHEEL_RADIUS * delta
+			if _rear_spin_l != null:
+				_rear_spin_l.rotate_x(rear_spin_delta)
+			if _rear_spin_r != null:
+				_rear_spin_r.rotate_x(rear_spin_delta)
 
-    if lap_timer != null:
-        if _dash_lap_label != null:
-            _dash_lap_label.text = str(lap_timer.call("format_time", lap_timer.current_lap_time))
-        if _dash_delta_label != null and _dash_delta_mat != null:
-            if bool(lap_timer.has_delta_val):
-                var d: float = float(lap_timer.last_delta)
-                _dash_delta_label.text = ("%.2f" % d) if d <= 0.0 else ("+%.2f" % d)
-                _dash_delta_mat.albedo_color = Color(0.08, 0.72, 0.24) if d <= 0.0 else Color(0.84, 0.16, 0.16)
-            else:
-                _dash_delta_label.text = "0.00"
-                _dash_delta_mat.albedo_color = Color(0.08, 0.18, 0.25)
+	_update_steering_linkage()
+	_update_driver_ik()
+
+	# Телеметрия на экране MyChron
+	if _dash_speed_label != null:
+		_dash_speed_label.text = "%02d" % roundi(get_speed_kmh())
+
+	var lit_count: int = roundi(current_rpm_ratio * 10.0)
+	for i in range(_rpm_led_mats.size()):
+		if i < lit_count:
+			var c: Color
+			if i < 4:
+				c = Color(0.14, 0.94, 0.34)
+			elif i < 7:
+				c = Color(0.98, 0.84, 0.10)
+			else:
+				c = Color(0.98, 0.16, 0.16)
+			_rpm_led_mats[i].albedo_color = c
+			_rpm_led_mats[i].emission_enabled = true
+			_rpm_led_mats[i].emission = c
+		else:
+			_rpm_led_mats[i].albedo_color = Color(0.06, 0.12, 0.18)
+			_rpm_led_mats[i].emission_enabled = false
+
+	if lap_timer != null:
+		if _dash_lap_label != null:
+			_dash_lap_label.text = str(lap_timer.call("format_time", lap_timer.get("current_lap_time")))
+		if _dash_delta_label != null and _dash_delta_mat != null:
+			if bool(lap_timer.get("has_delta_val")):
+				var d: float = float(lap_timer.get("last_delta"))
+				_dash_delta_label.text = ("%.2f" % d) if d <= 0.0 else ("+%.2f" % d)
+				_dash_delta_mat.albedo_color = Color(0.08, 0.72, 0.24) if d <= 0.0 else Color(0.84, 0.16, 0.16)
+			else:
+				_dash_delta_label.text = "0.00"
+				_dash_delta_mat.albedo_color = Color(0.08, 0.18, 0.25)
 
 
 func get_speed_kmh() -> float:
-    return absf(current_forward_speed) * 3.6
+	return absf(current_forward_speed) * 3.6
 
 
 func get_side_slip() -> float:
-    return absf(current_side_speed)
+	return absf(current_side_speed)
