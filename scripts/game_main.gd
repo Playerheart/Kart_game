@@ -43,3 +43,31 @@ hud.name = "HUD"
 hud.kart = kart
 hud.lap_timer = lap_timer
 add_child(hud)
+func _setup_environment() -> void:
+var env := Environment.new()
+env.background_mode = Environment.BG_COLOR
+env.background_color = Color(0.22, 0.24, 0.28)
+env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+env.ambient_light_color = Color(0.86, 0.89, 0.94)
+env.ambient_light_energy = 1.05
+env.tonemap_mode = Environment.TONE_MAPPER_ACES
+env.tonemap_exposure = 1.05
+env.glow_enabled = true
+env.glow_intensity = 0.35
+env.glow_bloom = 0.12
+env.glow_hdr_threshold = 1.15
+env.fog_enabled = true
+env.fog_light_color = Color(0.32, 0.35, 0.39)
+env.fog_density = 0.008
+var we := WorldEnvironment.new()
+we.name = "WorldEnvironment"
+we.environment = env
+add_child(we)
+# Мягкий верхний направленный свет для бликов на бетонном полу, руле и обтекателе
+var overhead := DirectionalLight3D.new()
+overhead.name = "HallFillLight"
+overhead.rotation = Vector3(deg_to_rad(-72.0), deg_to_rad(18.0), 0.0)
+overhead.light_color = Color(0.97, 0.98, 1.0)
+overhead.light_energy = 0.65
+overhead.shadow_enabled = false
+add_child(overhead)
