@@ -497,13 +497,14 @@ func _build_track_surface_and_kerbs() -> void:
     # Чёткие белые нарисованные линии по краям полотна
     var line_st := SurfaceTool.new()
     line_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-    for side in [-1.0, 1.0]:
+    var sides: Array[float] = [-1.0, 1.0]
+    for side in sides:
         for i in range(n):
             var ni: int = (i + 1) % n
-            var a0 := sampled_points[i] + sampled_rights[i] * side * (HALF_W - 0.34) + Vector3(0.0, 0.019, 0.0)
-            var b0 := sampled_points[i] + sampled_rights[i] * side * (HALF_W - 0.20) + Vector3(0.0, 0.019, 0.0)
-            var b1 := sampled_points[ni] + sampled_rights[ni] * side * (HALF_W - 0.20) + Vector3(0.0, 0.019, 0.0)
-            var a1 := sampled_points[ni] + sampled_rights[ni] * side * (HALF_W - 0.34) + Vector3(0.0, 0.019, 0.0)
+            var a0: Vector3 = sampled_points[i] + sampled_rights[i] * side * (HALF_W - 0.34) + Vector3(0.0, 0.019, 0.0)
+            var b0: Vector3 = sampled_points[i] + sampled_rights[i] * side * (HALF_W - 0.20) + Vector3(0.0, 0.019, 0.0)
+            var b1: Vector3 = sampled_points[ni] + sampled_rights[ni] * side * (HALF_W - 0.20) + Vector3(0.0, 0.019, 0.0)
+            var a1: Vector3 = sampled_points[ni] + sampled_rights[ni] * side * (HALF_W - 0.34) + Vector3(0.0, 0.019, 0.0)
             _emit_quad(line_st, a0, b0, b1, a1, Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN, Vector3.UP, Color.WHITE)
 
     var line_mat := StandardMaterial3D.new()
@@ -578,7 +579,8 @@ func _build_barriers_and_colliders() -> void:
     var vis_st := SurfaceTool.new()
     vis_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-    for side in [-1.0, 1.0]:
+    var sides: Array[float] = [-1.0, 1.0]
+    for side in sides:
         var v_accum: float = 0.0
         for i in range(n):
             var ni: int = (i + 1) % n
