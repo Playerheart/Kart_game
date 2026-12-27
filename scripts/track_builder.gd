@@ -75,10 +75,8 @@ rng.seed = 42
 for y in range(size):
 for x in range(size):
 var base: float = 0.34 + rng.randf_range(-0.022, 0.022)
-# Subtle large concrete slab expansion seams
 if x % 128 < 2 or y % 128 < 2:
 base *= 0.62
-# Subtle satin tonal wave
 base += 0.02 * sin(float(x) * 0.049) * cos(float(y) * 0.049)
 img.set_pixel(x, y, Color(base * 0.98, base, base * 1.03, 1.0))
 img.generate_mipmaps()
@@ -93,15 +91,12 @@ for y in range(h):
 for x in range(w):
 var u: float = float(x) / float(w)
 var base: float = 0.27 + rng.randf_range(-0.018, 0.018)
-# Dark satin rubberized racing line in center
 var dist_center: float = absf(u - 0.5)
 if dist_center < 0.24:
 base -= (0.24 - dist_center) * 0.22
-# Concrete slab seam every half tile
 if y % 128 < 2:
 base *= 0.72
 var col := Color(base, base * 1.01, base * 1.04, 1.0)
-# Crisp white edge boundary lines
 if (u > 0.028 and u < 0.056) or (u > 0.944 and u < 0.972):
 col = Color(0.92, 0.94, 0.96, 1.0)
 img.set_pixel(x, y, col)
@@ -122,7 +117,6 @@ if x > 32 and x < 128 and band == 0:
 col = accent
 elif x > w - 128 and x < w - 32 and band == 0:
 col = accent
-# Clean bold geometric emblem / tire bars in center
 var dx: float = float(x - w / 2)
 var dy: float = float(y - h / 2)
 if absf(dx) < 128.0 and absf(dy) < 28.0:
@@ -162,7 +156,6 @@ img.set_pixel(x, y, Color(0.94, 0.96, 0.98, 0.85))
 img.generate_mipmaps()
 return ImageTexture.create_from_image(img)
 func _build_hall_shell() -> void:
-# Bright concrete indoor hangar floor (with glossy reflection look from video!)
 var floor_body := StaticBody3D.new()
 floor_body.position = Vector3(-17.0, -0.5, 2.0)
 var floor_mat := StandardMaterial3D.new()
@@ -182,7 +175,6 @@ col_shape.size = box.size
 floor_col.shape = col_shape
 floor_body.add_child(floor_col)
 add_child(floor_body)
-# Light industrial walls enclosing the entire hall
 var wall_upper_mat := StandardMaterial3D.new()
 wall_upper_mat.albedo_color = Color(0.68, 0.67, 0.63)
 wall_upper_mat.roughness = 0.85
@@ -211,7 +203,6 @@ dm.material = wall_lower_mat
 dado.mesh = dm
 dado.position = Vector3(wd["pos"].x, 0.7, wd["pos"].z)
 add_child(dado)
-# Light corrugated steel ceiling
 var ceil_mat := StandardMaterial3D.new()
 ceil_mat.albedo_color = Color(0.32, 0.34, 0.38)
 ceil_mat.roughness = 0.85
@@ -222,7 +213,6 @@ cm.material = ceil_mat
 ceil_mesh.mesh = cm
 ceil_mesh.position = Vector3(-18.0, WALL_HEIGHT + 0.25, 2.0)
 add_child(ceil_mesh)
-# Transverse steel roof trusses along Z
 var truss_mat := StandardMaterial3D.new()
 truss_mat.albedo_color = Color(0.22, 0.24, 0.28)
 truss_mat.metallic = 0.55
@@ -254,7 +244,6 @@ var l0 := p0 - r0 * HALF_W + Vector3(0, 0.012, 0)
 var rt0 := p0 + r0 * HALF_W + Vector3(0, 0.012, 0)
 var l1 := p1 - r1 * HALF_W + Vector3(0, 0.012, 0)
 var rt1 := p1 + r1 * HALF_W + Vector3(0, 0.012, 0)
-# CW winding facing +Y
 st.set_normal(Vector3.UP)
 st.set_uv(Vector2(0.0, v0))
 st.add_vertex(l0)
@@ -277,7 +266,6 @@ var track_mesh := MeshInstance3D.new()
 track_mesh.mesh = st.commit()
 track_mesh.material_override = mat_track
 add_child(track_mesh)
-# Red/white apex kerbs in curved sections
 var kerb_red := StandardMaterial3D.new()
 kerb_red.albedo_color = Color(0.84, 0.12, 0.14)
 kerb_red.roughness = 0.55
@@ -297,10 +285,8 @@ var km := BoxMesh.new()
 km.size = Vector3(0.52, 0.055, sampled_points[i].distance_to(sampled_points[(i + 1) % n]) + 0.1)
 km.material = kerb_red if (i % 2 == 0) else kerb_white
 kerb.mesh = km
-kerb.position = Vector3(pos.x, 0.032, pos.z)
-kerb.look_at(kerb.position + sampled_tangents[i], Vector3.UP)
+kerb.transform = Transform3D(Basis.looking_at(sampled_tangents[i], Vector3.UP), Vector3(pos.x, 0.032, pos.z))
 add_child(kerb)
-# Painted white direction chevrons along the track floor
 var chev_mat := StandardMaterial3D.new()
 chev_mat.albedo_texture = _make_chevron_texture()
 chev_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -340,14 +326,12 @@ var seg_vec: Vector3 = p1 - p0
 var seg_len: float = seg_vec.length() + 0.36
 var dir: Vector3 = seg_vec.normalized()
 var b := Basis.looking_at(dir, Vector3.UP)
-# Solid invisible collider (tall enough so kart never climbs out)
 var col := CollisionShape3D.new()
 var shp := BoxShape3D.new()
 shp.size = Vector3(0.55, 1.8, seg_len)
 col.shape = shp
 col.transform = Transform3D(b, Vector3(mid.x, 0.9, mid.z))
 barriers_body.add_child(col)
-# Low sleekTecPro-style plastic kart barrier visually hugging the edges
 var bm := BoxMesh.new()
 bm.size = Vector3(0.46, 0.56, seg_len)
 var vis := MeshInstance3D.new()
@@ -360,7 +344,6 @@ vis.material_override = barrier_mat
 vis.transform = Transform3D(b, Vector3(mid.x, 0.28, mid.z))
 add_child(vis)
 func _build_ceiling_lights() -> void:
-# Bright continuous LED tube rows matching the video ceiling look!
 var led_mat := StandardMaterial3D.new()
 led_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 led_mat.albedo_color = Color(1.0, 0.99, 0.95)
@@ -386,7 +369,6 @@ hm.material = housing_mat
 housing.mesh = hm
 housing.position = Vector3(x, WALL_HEIGHT - 0.45, 2.0)
 add_child(housing)
-# Strategic OmniLight3D fill lights for bright glossy indoor floor pools (mobile-friendly count!)
 var light_positions: Array[Vector3] = [
 Vector3(0.0, 5.8, 18.0),
 Vector3(0.0, 5.8, -4.0),
@@ -406,7 +388,6 @@ ol.omni_range = 30.0
 ol.omni_attenuation = 1.2
 add_child(ol)
 func _build_columns_and_doors() -> void:
-# Signature blue steel support pillars seen in the video hall!
 var blue_col_mat := StandardMaterial3D.new()
 blue_col_mat.albedo_color = Color(0.11, 0.34, 0.68)
 blue_col_mat.metallic = 0.55
@@ -438,20 +419,17 @@ pm.material = pad_mat
 pad.mesh = pm
 pad.position = Vector3(pc.x, 0.7, pc.z)
 add_child(pad)
-# Blue metal industrial garage doors on end walls (matching video!)
 var door_mat := StandardMaterial3D.new()
 door_mat.albedo_color = Color(0.12, 0.33, 0.62)
 door_mat.metallic = 0.45
 door_mat.roughness = 0.48
 var doors: Array[Dictionary] = [
 {"pos": Vector3(0.0, 2.2, -42.2), "rot_y": 0.0},
-Vector2(-32.0, 44.2),
+{"pos": Vector3(-32.0, 2.2, 44.2), "rot_y": 0.0},
 {"pos": Vector3(-18.0, 2.2, 44.2), "rot_y": 0.0},
 {"pos": Vector3(-49.2, 2.2, -8.0), "rot_y": PI * 0.5},
 ]
 for d in doors:
-if not (d is Dictionary):
-continue
 var door := MeshInstance3D.new()
 var dm := BoxMesh.new()
 dm.size = Vector3(5.6, 4.4, 0.25)
@@ -461,7 +439,6 @@ door.position = d["pos"]
 door.rotation.y = d["rot_y"]
 add_child(door)
 func _build_banners_and_flags() -> void:
-# Giant colorful motorsport banners matching the far Bridgestone/LeCont look!
 var banner_defs: Array[Dictionary] = [
 {
 "pos": Vector3(-18.0, 3.8, -42.1),
@@ -501,7 +478,6 @@ mi.mesh = qm
 mi.position = bd["pos"]
 mi.rotation.y = bd["rot_y"]
 add_child(mi)
-# Hanging motorsport / international flags along the right main-straight wall
 var flag_texs: Array[ImageTexture] = [
 _make_flag_texture(Color(0.05, 0.05, 0.06), Color(0.82, 0.10, 0.12), Color(0.96, 0.80, 0.08)),
 _make_flag_texture(Color(0.08, 0.34, 0.72), Color(0.96, 0.82, 0.12), Color(0.08, 0.34, 0.72)),
@@ -521,7 +497,6 @@ fmi.position = Vector3(13.0, 4.6, 16.0 - float(i) * 4.4)
 fmi.rotation.y = -PI * 0.5
 add_child(fmi)
 func _build_start_gantry_and_triggers() -> void:
-# Checkered Start/Finish line painted right at (0, 14)
 var chk_mat := StandardMaterial3D.new()
 chk_mat.albedo_texture = _make_checkered_texture()
 chk_mat.roughness = 0.28
@@ -534,7 +509,6 @@ sf_strip.mesh = sq
 sf_strip.position = Vector3(0.0, 0.028, 14.0)
 sf_strip.rotation.x = -PI * 0.5
 add_child(sf_strip)
-# Overhead gantry arch
 var arch_mat := StandardMaterial3D.new()
 arch_mat.albedo_color = Color(0.10, 0.12, 0.15)
 arch_mat.metallic = 0.6
@@ -564,7 +538,6 @@ lsm.material = cyan_mat
 led_strip.mesh = lsm
 led_strip.position = Vector3(0.0, 4.22, 14.0)
 add_child(led_strip)
-# Invisible lap triggers
 _create_trigger(Vector3(0.0, 1.2, 14.0), 0.0, true, 0)
 _create_trigger(Vector3(-24.0, 1.2, -30.0), PI * 0.5, false, 0)
 _create_trigger(Vector3(-20.0, 1.2, 8.0), 0.0, false, 1)
@@ -606,7 +579,6 @@ stack.append(ch)
 inst.free()
 return found
 func _build_props_multimesh() -> void:
-# 1. Iconic lime-green barrels lined along the right side of the main straight & outer hall walls!
 var barrel_mesh: Mesh = _extract_glb_mesh("res://models/track_barrel.glb")
 if barrel_mesh != null:
 var barrel_transforms: Array[Transform3D] = []
@@ -625,7 +597,6 @@ mm_b.set_instance_transform(i, barrel_transforms[i])
 var mmi_b := MultiMeshInstance3D.new()
 mmi_b.multimesh = mm_b
 add_child(mmi_b)
-# 2. Stacked black rubber tire barriers wrapping major turn apexes & runoff walls!
 var tire_mesh: Mesh = _extract_glb_mesh("res://models/tire_barrier.glb")
 if tire_mesh != null:
 var n: int = sampled_points.size()
@@ -634,7 +605,6 @@ for i in range(0, n, 2):
 var turn: float = sampled_tangents[(i - 2 + n) % n].cross(sampled_tangents[(i + 2) % n]).y
 if absf(turn) < 0.16:
 continue
-# Place stacks both outside the corner and right inside apex protection zone
 var outer_side: float = 1.0 if turn > 0.0 else -1.0
 var pos_out: Vector3 = sampled_points[i] + sampled_rights[i] * outer_side * (HALF_W + 1.15)
 var rot := Basis(Vector3.UP, float(i) * 0.9)
