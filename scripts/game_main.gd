@@ -2,29 +2,49 @@ extends Node3D
 
 const TrackBuilderScript := preload("res://scripts/track_builder.gd")
 const KartControllerScript := preload("res://scripts/kart_controller.gd")
+const AIKartControllerScript := preload("res://scripts/ai_kart_controller.gd")
 const POVCameraScript := preload("res://scripts/pov_camera.gd")
 const EngineAudioScript := preload("res://scripts/engine_audio.gd")
 const LapTimerScript := preload("res://scripts/lap_timer.gd")
 const HUDControlsScript := preload("res://scripts/hud_controls.gd")
+
+const PLAYER_START_POS := Vector3(0.0, 0.06, 20.0)
+
+const AI_GRID_CONFIGS := [
+	{"name": "AI_Kart_1", "driver": "AI #1", "pos": Vector3(-1.65, 0.06, 24.4), "pace": 0.92, "tint": Color(0.14, 0.46, 0.92, 1.0)},
+	{"name": "AI_Kart_2", "driver": "AI #2", "pos": Vector3(1.65, 0.06, 24.4), "pace": 0.96, "tint": Color(0.92, 0.68, 0.12, 1.0)},
+	{"name": "AI_Kart_3", "driver": "AI #3", "pos": Vector3(0.0, 0.06, 27.2), "pace": 0.99, "tint": Color(0.18, 0.72, 0.44, 1.0)},
+]
+
+var _lap_timer: Node
+var _track: Node3D
+var _kart: CharacterBody3D
+var _cam: Camera3D
+var _audio: Node
+var _hud: CanvasLayer
+var _waypoints: PackedVector3Array = PackedVector3Array()
+var _ai_karts: Array[CharacterBody3D] = []
+var _ai_grid_transforms: Array[Transform3D] = []
 
 
 func _ready() -> void:
 	_setup_environment()
 
 	# 1. Таймер кругов
-	var lap_timer := LapTimerScript.new()
-	lap_timer.name = "LapTimer"
-	lap_timer.total_checkpoints = 3
-	lap_timer.total_laps = 5
-	add_child(lap_timer)
+	_lap_timer = LapTimerScript.new()
+	_lap_timer.name = "LapTimer"
+	_lap_timer.total_checkpoints = 3
+	_lap_timer.total_laps = 5
+	add_child(_lap_timer)
 
 	# 2. Замкнутая крытая трасса с PBR-материалами, рельефом и контактными тенями
-	var track := TrackBuilderScript.new()
-	track.name = "IndoorTrack"
-	add_child(track)
-	track.build_track(lap_timer)
+	_track = TrackBuilderScript.new()
+	_track.name = "IndoorTrack"
+	add_child(_track)
+	_track.build_track(_lap_timer)
+	_waypoints = _collect_waypoints()
 
-	# 3. Запечённые отражения зала (ставится ДО карта, чтобы карт не отражал сам себя)
+	# 3. Запечённые отражения зала (ставится ДО картов, чтобы они не отражали сами себя)
 	var probe := ReflectionProbe.new()
 	probe.name = "HallReflectionProbe"
 	probe.position = Vector3(-18.0, 2.8, 2.0)
@@ -39,33 +59,109 @@ func _ready() -> void:
 	add_child(probe)
 
 	# 4. Карт игрока (старт прямо перед воротами Старт/Финиш, взгляд в -Z)
-	var kart := KartControllerScript.new()
-	kart.name = "PlayerKart"
-	kart.lap_timer = lap_timer
-	kart.position = Vector3(0.0, 0.06, 20.0)
-	add_child(kart)
+	_kart = KartControllerScript.new()
+	_kart.name = "PlayerKart"
+	_kart.lap_timer = _lap_timer
+	_kart.position = PLAYER_START_POS
+	add_child(_kart)
 
 	# 5. Единственная POV-камера (на уровне шлема, согласована с base_fov = 74°)
-	var cam := POVCameraScript.new()
-	cam.name = "POVCamera"
-	cam.kart = kart
-	cam.position = Vector3(0.0, 0.88, 0.22)
-	cam.rotation = Vector3(deg_to_rad(-16.5), 0.0, 0.0)
-	cam.current = true
-	kart.add_child(cam)
+	_cam = POVCameraScript.new()
+	_cam.name = "POVCamera"
+	_cam.kart = _kart
+	_cam.position = Vector3(0.0, 0.88, 0.22)
+	_cam.rotation = Vector3(deg_to_rad(-16.5), 0.0, 0.0)
+	_cam.current = true
+	_kart.add_child(_cam)
 
-	# 6. Тёплый процедурный звук 4-тактного карта + эхо зала + визг резины
-	var audio := EngineAudioScript.new()
-	audio.name = "EngineAudio"
-	audio.kart = kart
-	add_child(audio)
+	# 6. ИИ-соперники на стартовой решётке
+	_setup_ai_karts()
 
-	# 7. Полупрозрачный HUD + настройки + перетаскивание кнопок
-	var hud := HUDControlsScript.new()
-	hud.name = "HUD"
-	hud.kart = kart
-	hud.lap_timer = lap_timer
-	add_child(hud)
+	# 7. Тёплый процедурный звук 4-тактного карта + эхо зала + визг резины
+	_audio = EngineAudioScript.new()
+	_audio.name = "EngineAudio"
+	_audio.kart = _kart
+	add_child(_audio)
+
+	# 8. Полупрозрачный HUD + настройки + перетаскивание кнопок
+	_hud = HUDControlsScript.new()
+	_hud.name = "HUD"
+	_hud.kart = _kart
+	_hud.lap_timer = _lap_timer
+	add_child(_hud)
+
+	if _hud.has_signal("restart_requested") and not _hud.is_connected("restart_requested", _on_restart_requested):
+		_hud.connect("restart_requested", _on_restart_requested)
+	if _hud.has_signal("pause_toggled") and not _hud.is_connected("pause_toggled", _on_pause_toggled):
+		_hud.connect("pause_toggled", _on_pause_toggled)
+
+	if _lap_timer.has_method("start_race"):
+		_lap_timer.call("start_race")
+
+
+func _collect_waypoints() -> PackedVector3Array:
+	if _track != null and _track.has_method("get_centerline_points"):
+		var raw: Variant = _track.call("get_centerline_points")
+		if raw is PackedVector3Array and (raw as PackedVector3Array).size() >= 4:
+			return raw as PackedVector3Array
+	var pts := PackedVector3Array()
+	var count: int = 36
+	for i in range(count):
+		var t: float = float(i) / float(count) * TAU
+		pts.append(Vector3(sin(t) * 26.0 + sin(t * 2.0) * 4.5, 0.06, cos(t) * 24.0))
+	return pts
+
+
+func _setup_ai_karts() -> void:
+	_ai_karts.clear()
+	_ai_grid_transforms.clear()
+	for cfg in AI_GRID_CONFIGS:
+		var ai := CharacterBody3D.new()
+		ai.set_script(AIKartControllerScript)
+		ai.name = str(cfg.get("name", "AIKart"))
+		ai.set("driver_name", str(cfg.get("driver", "AI")))
+		ai.set("pace_multiplier", float(cfg.get("pace", 0.95)))
+		ai.set("body_tint", cfg.get("tint", Color(0.14, 0.46, 0.92, 1.0)))
+
+		var xform := Transform3D.IDENTITY
+		xform.origin = cfg.get("pos", Vector3(0.0, 0.06, 25.0))
+		ai.global_transform = xform
+		add_child(ai)
+
+		if ai.has_method("set_waypoints"):
+			ai.call("set_waypoints", _waypoints, 0)
+		if ai.has_method("reset_to_grid"):
+			ai.call("reset_to_grid", xform, 0)
+
+		_ai_karts.append(ai)
+		_ai_grid_transforms.append(xform)
+
+
+func _on_pause_toggled(paused: bool) -> void:
+	if _lap_timer != null and _lap_timer.has_method("set_paused"):
+		_lap_timer.call("set_paused", paused)
+	for ai in _ai_karts:
+		if is_instance_valid(ai):
+			ai.set("controls_paused", paused)
+
+
+func _on_restart_requested() -> void:
+	if _kart != null:
+		if _kart.has_method("reset_to_start"):
+			_kart.call("reset_to_start")
+		_kart.global_position = PLAYER_START_POS
+	if _cam != null and _cam.has_method("reset_camera"):
+		_cam.call("reset_camera")
+	for i in range(_ai_karts.size()):
+		var ai: CharacterBody3D = _ai_karts[i]
+		if is_instance_valid(ai) and ai.has_method("reset_to_grid"):
+			ai.call("reset_to_grid", _ai_grid_transforms[i], 0)
+			ai.set("controls_paused", false)
+	if _lap_timer != null:
+		if _lap_timer.has_method("reset_session"):
+			_lap_timer.call("reset_session")
+		if _lap_timer.has_method("start_race"):
+			_lap_timer.call("start_race")
 
 
 func _build_hall_hdr_sky() -> Sky:
