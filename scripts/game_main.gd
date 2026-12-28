@@ -45,15 +45,16 @@ func _ready() -> void:
 		_track.call("build_track", _lap_timer)
 	_waypoints = _collect_waypoints()
 
-	# 3. Запечённые отражения зала (ставится ДО картов, чтобы они не отражали сами себя)
+	# 3. Отражения зала (подгоняем объём по точкам трассы; UPDATE_ONCE запекается при первом рендере)
+	var probe_bounds: Dictionary = _compute_hall_probe_bounds()
 	var probe := ReflectionProbe.new()
 	probe.name = "HallReflectionProbe"
-	probe.position = Vector3(-18.0, 2.8, 2.0)
-	probe.size = Vector3(68.0, 8.6, 92.0)
+	probe.position = probe_bounds["center"]
+	probe.size = probe_bounds["size"]
 	probe.box_projection = true
 	probe.interior = true
 	probe.enable_shadows = false
-	probe.intensity = 1.35
+	probe.intensity = 1.25
 	probe.max_distance = 120.0
 	probe.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
 	probe.update_mode = ReflectionProbe.UPDATE_ONCE
@@ -113,6 +114,36 @@ func _collect_waypoints() -> PackedVector3Array:
 	return pts
 
 
+func _compute_hall_probe_bounds() -> Dictionary:
+	if _waypoints.size() < 4:
+		return {
+			"center": Vector3(-18.0, 2.8, 2.0),
+			"size": Vector3(68.0, 8.6, 92.0),
+		}
+	var min_x: float = PLAYER_START_POS.x
+	var max_x: float = PLAYER_START_POS.x
+	var min_z: float = PLAYER_START_POS.z
+	var max_z: float = PLAYER_START_POS.z
+	for pt in _waypoints:
+		min_x = minf(min_x, pt.x)
+		max_x = maxf(max_x, pt.x)
+		min_z = minf(min_z, pt.z)
+		max_z = maxf(max_z, pt.z)
+	for cfg in AI_GRID_CONFIGS:
+		var p: Vector3 = cfg.get("pos", PLAYER_START_POS)
+		min_x = minf(min_x, p.x)
+		max_x = maxf(max_x, p.x)
+		min_z = minf(min_z, p.z)
+		max_z = maxf(max_z, p.z)
+	var pad_xz: float = 14.0
+	var size_x: float = maxf(32.0, (max_x - min_x) + pad_xz * 2.0)
+	var size_z: float = maxf(32.0, (max_z - min_z) + pad_xz * 2.0)
+	return {
+		"center": Vector3((min_x + max_x) * 0.5, 2.8, (min_z + max_z) * 0.5),
+		"size": Vector3(size_x, 8.6, size_z),
+	}
+
+
 func _setup_ai_karts() -> void:
 	_ai_karts.clear()
 	_ai_grid_transforms.clear()
@@ -126,7 +157,7 @@ func _setup_ai_karts() -> void:
 
 		var xform := Transform3D.IDENTITY
 		xform.origin = cfg.get("pos", Vector3(0.0, 0.06, 25.0))
-		ai.global_transform = xform
+		ai.transform = xform
 		add_child(ai)
 
 		if ai.has_method("set_waypoints"):
@@ -188,12 +219,12 @@ func _build_hall_hdr_sky() -> Sky:
 					col = Color(0.11, 0.125, 0.155, 1.0)
 			elif v < 0.50:
 				var wall_mix: float = (v - 0.36) / 0.14
-				var br: float = lerpf(0.38, 0.24, wall_mix)
+				var br: float = lerpf(0.42, 0.27, wall_mix)
 				col = Color(br, br * 0.99, br * 0.97, 1.0)
 			elif v < 0.62:
-				col = Color(0.14, 0.15, 0.18, 1.0)
+				col = Color(0.16, 0.17, 0.20, 1.0)
 			else:
-				col = Color(0.08, 0.085, 0.10, 1.0)
+				col = Color(0.11, 0.115, 0.13, 1.0)
 			img.set_pixel(x, y, col)
 
 	var tex := ImageTexture.create_from_image(img)
@@ -212,21 +243,21 @@ func _setup_environment() -> void:
 	env.sky = _build_hall_hdr_sky()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 0.80
-	env.ambient_light_energy = 0.68
+	env.ambient_light_energy = 0.72
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.18
-	env.tonemap_white = 1.45
+	env.tonemap_exposure = 1.12
+	env.tonemap_white = 1.80
 
 	env.glow_enabled = true
-	env.glow_intensity = 0.36
-	env.glow_bloom = 0.10
-	env.glow_hdr_threshold = 1.25
+	env.glow_intensity = 0.30
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 1.35
 
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.16, 0.175, 0.20)
-	env.fog_density = 0.0046
+	env.fog_density = 0.0040
 
 	var we := WorldEnvironment.new()
 	we.name = "WorldEnvironment"
@@ -238,12 +269,13 @@ func _setup_environment() -> void:
 	overhead.name = "HallKeyLight"
 	overhead.rotation = Vector3(deg_to_rad(-62.0), deg_to_rad(28.0), 0.0)
 	overhead.light_color = Color(0.98, 0.97, 0.95)
-	overhead.light_energy = 1.32
+	overhead.light_energy = 1.28
 	overhead.shadow_enabled = true
-	overhead.shadow_opacity = 0.50
-	overhead.shadow_bias = 0.04
-	overhead.shadow_normal_bias = 1.2
+	overhead.shadow_opacity = 0.52
+	overhead.shadow_bias = 0.025
+	overhead.shadow_normal_bias = 0.85
 	overhead.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	overhead.directional_shadow_split_1 = 0.14
 	overhead.directional_shadow_max_distance = 56.0
 	overhead.directional_shadow_blend_splits = true
 	add_child(overhead)
@@ -253,6 +285,6 @@ func _setup_environment() -> void:
 	fill.name = "HallFillLight"
 	fill.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(-148.0), 0.0)
 	fill.light_color = Color(0.84, 0.89, 0.98)
-	fill.light_energy = 0.30
+	fill.light_energy = 0.34
 	fill.shadow_enabled = false
 	add_child(fill)
