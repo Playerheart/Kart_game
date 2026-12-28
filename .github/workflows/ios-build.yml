@@ -1,3 +1,4 @@
+Ниже — полный исправленный файл workflow с резервным копированием models/opponent_kart_blue.glb в models/opponent_kart.glb, защитой от пустого models/*.glb и сохранённой диагностикой всех шагов:
 name: Build Unsigned iOS IPA (Godot 4 + Blender)
 
 on:
@@ -89,6 +90,11 @@ jobs:
             exit "$BLENDER_RC"
           fi
 
+          if [ ! -s models/opponent_kart.glb ] && [ -s models/opponent_kart_blue.glb ]; then
+            echo "::warning::models/opponent_kart.glb not found; copying models/opponent_kart_blue.glb as fallback"
+            cp models/opponent_kart_blue.glb models/opponent_kart.glb
+          fi
+
           if [ ! -s models/opponent_kart.glb ]; then
             echo "::error::Expected file models/opponent_kart.glb is missing or empty!"
             echo "Files actually present in models/:"
@@ -97,11 +103,16 @@ jobs:
           fi
 
           GLB_COUNT=0
-          for glb in models/*.glb; do
-            if [ ! -e "$glb" ]; then
-              echo "::error::No GLB files generated in models/"
-              exit 1
-            fi
+          shopt -s nullglob
+          glb_files=(models/*.glb)
+          shopt -u nullglob
+
+          if [ "${#glb_files[@]}" -eq 0 ]; then
+            echo "::error::No GLB files generated in models/"
+            exit 1
+          fi
+
+          for glb in "${glb_files[@]}"; do
             if [ ! -s "$glb" ]; then
               echo "::error::Empty GLB file: $glb"
               exit 1
