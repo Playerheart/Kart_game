@@ -1,3 +1,9 @@
+Ниже — полный исправленный ios-build.yml с нормальным захватом кодов возврата, полным выводом хвоста логов (включая build/blender.log), безопасной проверкой models/opponent_kart.glb / models/*.glb и выгрузкой всех логов сборки в артефакт при падении.
+Суть изменений
+ * В шаге Install Blender & Generate GLB 3D Assets отключён ранний выход до вывода диагностики: код возврата Blender сохраняется в BLENDER_RC=${PIPESTATUS[0]}, печатается понятная ошибка (::error::) и хвост build/blender.log.
+ * Добавлена явная проверка отсутствующего models/opponent_kart.glb со списком реально созданных файлов в models/.
+ * В шаге Extract & Summarize Errors (on failure) помимо grep добавлен fallback tail -n 60 для каждого лога, если ключевые слова не нашлись (именно из-за этого в прошлом build/errors.txt было всего 176 байт).
+ * В Upload Errors Report теперь загружается не только build/errors.txt, но и все доступные логи (build/*.log), чтобы не терять реальный traceback.
 name: Build Unsigned iOS IPA (Godot 4 + Blender)
 
 on:
@@ -59,23 +65,56 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build models
+
           if ! command -v blender &> /dev/null && [ ! -x "/Applications/Blender.app/Contents/MacOS/Blender" ]; then
             echo "Installing Blender via Homebrew..."
+            set +e
             HOMEBREW_NO_AUTO_UPDATE=1 brew install --cask blender 2>&1 | tee build/blender_install.log
+            BREW_RC=${PIPESTATUS[0]}
+            set -e
+            if [ "$BREW_RC" -ne 0 ]; then
+              echo "::error::Homebrew failed to install Blender (exit code $BREW_RC)"
+              tail -n 60 build/blender_install.log || true
+              exit "$BREW_RC"
+            fi
           fi
+
           BLENDER_BIN=$(command -v blender || echo "/Applications/Blender.app/Contents/MacOS/Blender")
           echo "Using Blender: $BLENDER_BIN"
           "$BLENDER_BIN" --version
+
+          set +e
           "$BLENDER_BIN" --background --factory-startup --python-exit-code 1 --python tools/generate_kart_assets.py 2>&1 | tee build/blender.log
-          test -s models/opponent_kart.glb
+          BLENDER_RC=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$BLENDER_RC" -ne 0 ]; then
+            echo "::error::Blender asset generation failed with exit code $BLENDER_RC"
+            echo "--- Last 80 lines of build/blender.log ---"
+            tail -n 80 build/blender.log || true
+            exit "$BLENDER_RC"
+          fi
+
+          if [ ! -s models/opponent_kart.glb ]; then
+            echo "::error::Expected file models/opponent_kart.glb is missing or empty!"
+            echo "Files actually present in models/:"
+            ls -lh models/ || true
+            exit 1
+          fi
+
           GLB_COUNT=0
           for glb in models/*.glb; do
+            if [ ! -e "$glb" ]; then
+              echo "::error::No GLB files generated in models/"
+              exit 1
+            fi
             if [ ! -s "$glb" ]; then
               echo "::error::Empty GLB file: $glb"
               exit 1
             fi
             GLB_COUNT=$((GLB_COUNT + 1))
           done
+
           echo "Generated non-empty GLB files: $GLB_COUNT"
           ls -lh models/
 
@@ -106,7 +145,17 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build
+
+          set +e
           /Applications/Godot.app/Contents/MacOS/Godot --headless --import --quit 2>&1 | tee build/import.log
+          IMPORT_RC=${PIPESTATUS[0]}
+          set -e
+          if [ "$IMPORT_RC" -ne 0 ]; then
+            echo "::error::Godot headless import failed with exit code $IMPORT_RC"
+            tail -n 60 build/import.log || true
+            exit "$IMPORT_RC"
+          fi
+
           set +e
           /Applications/Godot.app/Contents/MacOS/Godot --headless --quit-after 3 2>&1 | tee build/smoke.log
           SMOKE_RC=${PIPESTATUS[0]}
@@ -123,6 +172,7 @@ jobs:
 
           if [ "$SMOKE_RC" -ne 0 ]; then
             echo "::error::Godot headless smoke-test exited with code $SMOKE_RC"
+            tail -n 60 build/smoke.log || true
             exit "$SMOKE_RC"
           fi
 
@@ -130,7 +180,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/iOS
+          set +e
           /Applications/Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/iOS/KartPOV.xcodeproj 2>&1 | tee build/godot.log
+          EXPORT_RC=${PIPESTATUS[0]}
+          set -e
+          if [ "$EXPORT_RC" -ne 0 ]; then
+            echo "::error::Godot iOS export failed with exit code $EXPORT_RC"
+            tail -n 80 build/godot.log || true
+            exit "$EXPORT_RC"
+          fi
           ls -la build/iOS/
 
       - name: Fix Xcode project & Build Unsigned IPA
@@ -149,6 +207,7 @@ jobs:
             -e 's/(DevelopmentTeam[[:space:]]*=[[:space:]]*)[^;]*;/\1"";/g' \
             KartPOV.xcodeproj/project.pbxproj
 
+          set +e
           xcodebuild -project KartPOV.xcodeproj \
             -scheme KartPOV \
             -configuration Release \
@@ -159,6 +218,13 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee ../xcode.log
+          XCODE_RC=${PIPESTATUS[0]}
+          set -e
+          if [ "$XCODE_RC" -ne 0 ]; then
+            echo "::error::xcodebuild failed with exit code $XCODE_RC"
+            tail -n 80 ../xcode.log || true
+            exit "$XCODE_RC"
+          fi
 
           APP_PATH="DerivedData/Build/Products/Release-iphoneos/KartPOV.app"
           if [ ! -d "$APP_PATH" ]; then
@@ -181,23 +247,36 @@ jobs:
           for f in build/blender_install.log build/blender.log build/import.log build/smoke.log build/godot.log build/xcode.log; do
             if [ -f "$f" ]; then
               echo "=== $f ===" >> build/errors.txt
-              grep -iE "error|traceback|failed|exception|unable to read|reason:" "$f" | tail -n 40 >> build/errors.txt || true
+              MATCHES=$(grep -iE "error|traceback|failed|exception|unable to read|reason:|missing|not found|exit code" "$f" | tail -n 50 || true)
+              if [ -n "$MATCHES" ]; then
+                echo "$MATCHES" >> build/errors.txt
+              else
+                echo "(Ключевые слова ошибок не найдены, последние 40 строк лога:)" >> build/errors.txt
+                tail -n 40 "$f" >> build/errors.txt
+              fi
               echo "" >> build/errors.txt
             fi
           done
 
+          echo "=== models/ listing ===" >> build/errors.txt
+          ls -lh models/ >> build/errors.txt 2>&1 || echo "(models/ empty or missing)" >> build/errors.txt
+          echo "" >> build/errors.txt
+
           cat build/errors.txt
-          echo "### 🚨 Ошибки сборки" >> "$GITHUB_STEP_SUMMARY"
+          echo "### 🚨 Ошибки и диагностика сборки" >> "$GITHUB_STEP_SUMMARY"
           printf '\x60\x60\x60text\n' >> "$GITHUB_STEP_SUMMARY"
           cat build/errors.txt >> "$GITHUB_STEP_SUMMARY"
           printf '\n\x60\x60\x60\n' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Errors Report
+      - name: Upload Errors Report & Build Logs
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: Build-Errors-Summary
-          path: build/errors.txt
+          path: |
+            build/errors.txt
+            build/*.log
+          if-no-files-found: warn
           retention-days: 7
 
       - name: Upload Unsigned IPA Artifact
@@ -217,3 +296,4 @@ jobs:
           body: "Indoor Karting POV — Blender .glb assets + RR3 HUD + Settings + Gyro/Slider controls (Godot 4.3)."
           prerelease: true
           files: build/iOS/KartPOV_Unsigned.ipa
+
