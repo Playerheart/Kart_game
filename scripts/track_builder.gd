@@ -56,6 +56,27 @@ func build_track(timer_node: Node) -> void:
 	_build_props_multimesh()
 
 
+func get_centerline_points() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	out.resize(sampled_points.size())
+	for i in range(sampled_points.size()):
+		out[i] = sampled_points[i] + Vector3(0.0, 0.06, 0.0)
+	return out
+
+
+func get_nearest_waypoint_index(world_pos: Vector3) -> int:
+	if sampled_points.is_empty():
+		return 0
+	var best_idx: int = 0
+	var best_d2: float = INF
+	for i in range(sampled_points.size()):
+		var d2: float = world_pos.distance_squared_to(sampled_points[i])
+		if d2 < best_d2:
+			best_d2 = d2
+			best_idx = i
+	return best_idx
+
+
 func get_grid_transform(slot_index: int) -> Transform3D:
 	var idx: int = clampi(slot_index, 0, GRID_SLOTS.size() - 1)
 	var sl: Vector3 = GRID_SLOTS[idx]
