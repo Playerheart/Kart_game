@@ -1,4 +1,4 @@
-name: Build Unsigned iOS IPA (Godot 4 + Blender)
+name: Build Unsigned iOS IPA (Godot 4.8 + Blender)
 
 on:
   workflow_dispatch: # Запуск вручную в GitHub Actions
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-ios:
-    name: Blender Assets + Godot 4 + Unsigned iOS IPA
+    name: Blender Assets + Godot 4.8 + Unsigned iOS IPA
     runs-on: macos-latest
     timeout-minutes: 45
 
@@ -122,13 +122,21 @@ jobs:
           echo "Generated non-empty GLB files: $GLB_COUNT"
           ls -lh models/
 
-      - name: Download Godot 4.3 & iOS Export Templates
+      - name: Download Godot 4.8 & iOS Export Templates
         run: |
           set -euo pipefail
-          GODOT_VERSION="4.3-stable"
-          TPL_DIR="$HOME/Library/Application Support/Godot/export_templates/4.3.stable"
-          echo "Downloading Godot ${GODOT_VERSION}..."
-          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_macos.universal.zip"
+          GODOT_VERSION="4.8-stable"
+          GODOT_TPL_VERSION="4.8.stable"
+          ARCH="$(uname -m)"
+          if [ "$ARCH" = "arm64" ]; then
+            GODOT_MAC_ZIP="Godot_v${GODOT_VERSION}_macos.arm64.zip"
+          else
+            GODOT_MAC_ZIP="Godot_v${GODOT_VERSION}_macos.x86_64.zip"
+          fi
+          TPL_DIR="$HOME/Library/Application Support/Godot/export_templates/${GODOT_TPL_VERSION}"
+          echo "Downloading Godot ${GODOT_VERSION} (${ARCH}: ${GODOT_MAC_ZIP})..."
+          rm -rf /Applications/Godot.app godot.zip _tpl_extract templates.tpz
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${GODOT_MAC_ZIP}"
           unzip -q godot.zip
           mv Godot.app /Applications/Godot.app
           rm -f godot.zip
@@ -297,7 +305,6 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: KartPOV v1.0.${{ github.run_number }}
-          body: "Indoor Karting POV — Blender .glb assets + RR3 HUD + Settings + Gyro/Slider controls (Godot 4.3)."
+          body: "Indoor Karting POV — Blender .glb assets + RR3 HUD + Settings + Gyro/Slider controls (Godot 4.8)."
           prerelease: true
           files: build/iOS/KartPOV_Unsigned.ipa
-
