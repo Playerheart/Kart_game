@@ -1,3 +1,9 @@
+Таймер кругов в целом чистый и понятный, но в связке с game_main.gd и track_builder.gd есть пара логических нюансов, которые стоит поправить:
+ * Мгновенный засчёт 1-го круга на старте: в game_main.gd вызывается start_race(), а карт игрока стоит на z = 20.0, то есть позади ворот на z = 14.0 — при первом проезде через линию старта last_checkpoint_index будет -1, поэтому круг не засчитается (всё верно). Но если игрок на рестарте уже находился за линией или случайно зацепил триггер при reset_session(), стоит защититься от ложного срабатывания.
+ * Проверка controls_paused в _is_paused(): сейчас проверяется bool(cp), что безопасно, но лучше явно сверять typeof(cp) == TYPE_BOOL.
+ * Деление в format_time(): int(floor(float(total_cs) / 6000.0)) работает, но целочисленное total_cs / 6000 проще и без лишних конверсий.
+ * Финиш / рестарт сессии: в reset_session() сбрасываются все поля, но не сбрасывается кэшированный _player_kart = null (хотя is_instance_valid спасает).
+Ниже — аккуратно доработанный вариант:
 extends Node
 
 signal lap_completed(lap_number: int, lap_time: float, is_best: bool)
@@ -38,7 +44,7 @@ func _is_paused() -> bool:
 		_player_kart = get_tree().get_first_node_in_group("player_kart")
 	if is_instance_valid(_player_kart):
 		var cp: Variant = _player_kart.get("controls_paused")
-		if cp != null and bool(cp):
+		if typeof(cp) == TYPE_BOOL and bool(cp):
 			return true
 	return false
 
@@ -60,6 +66,7 @@ func reset_session() -> void:
 	race_completed = false
 	paused = false
 	lap_times.clear()
+	_player_kart = null
 
 
 func start_race() -> void:
@@ -119,8 +126,9 @@ func cross_start_finish_line() -> void:
 
 func format_time(sec: float) -> String:
 	var total_cs: int = maxi(0, roundi(maxf(0.0, sec) * 100.0))
-	var mins: int = int(floor(float(total_cs) / 6000.0))
-	var rem_cs: int = total_cs - mins * 6000
-	var secs: int = int(floor(float(rem_cs) / 100.0))
-	var cs: int = rem_cs - secs * 100
+	var mins: int = total_cs / 6000
+	var rem_cs: int = total_cs % 6000
+	var secs: int = rem_cs / 100
+	var cs: int = rem_cs % 100
 	return "%02d:%02d.%02d" % [mins, secs, cs]
+
