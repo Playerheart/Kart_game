@@ -1,4 +1,3 @@
-Ниже — полный исправленный файл workflow с резервным копированием models/opponent_kart_blue.glb в models/opponent_kart.glb, защитой от пустого models/*.glb и сохранённой диагностикой всех шагов:
 name: Build Unsigned iOS IPA (Godot 4 + Blender)
 
 on:
