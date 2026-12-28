@@ -28,7 +28,7 @@ var _impact_fov_punch: float = 0.0
 func _ready() -> void:
 	_initial_pos = position
 	_initial_rot = rotation
-	fov = clampf(base_fov, 55.0, 95.0)
+	fov = clampf(base_fov, 60.0, 92.0)
 	near = 0.04
 	far = 180.0
 	_ensure_kart_signals()
@@ -44,7 +44,7 @@ func reset_camera() -> void:
 	_time = 0.0
 	position = _initial_pos
 	rotation = _initial_rot
-	fov = clampf(base_fov, 55.0, 95.0)
+	fov = clampf(base_fov, 60.0, 92.0)
 
 
 func _ensure_kart_signals() -> void:
@@ -64,18 +64,20 @@ func _ensure_kart_signals() -> void:
 
 
 func _get_kart_float(prop: String, fallback: float) -> float:
+	if not is_instance_valid(kart):
+		return fallback
 	var val: Variant = kart.get(prop)
-	if val == null:
+	if typeof(val) != TYPE_FLOAT and typeof(val) != TYPE_INT:
 		return fallback
 	var f: float = float(val)
 	return f if is_finite(f) else fallback
 
 
 func _call_kart_float(method: String, fallback: float) -> float:
-	if not kart.has_method(method):
+	if not is_instance_valid(kart) or not kart.has_method(method):
 		return fallback
 	var val: Variant = kart.call(method)
-	if val == null:
+	if typeof(val) != TYPE_FLOAT and typeof(val) != TYPE_INT:
 		return fallback
 	var f: float = float(val)
 	return f if is_finite(f) else fallback
@@ -96,9 +98,12 @@ func _on_kart_hit(intensity: float) -> void:
 		return
 	var k: float = clampf(intensity, 0.15, 1.0)
 	var lat_sign: float = 1.0
-	if is_instance_valid(kart):
-		var lat_val: float = _get_kart_float("lateral_g", 0.0)
-		var steer_val: float = _get_kart_float("steer_input", 0.0)
+	var src: Node = _connected_kart if is_instance_valid(_connected_kart) else kart
+	if is_instance_valid(src):
+		var lat_v: Variant = src.get("lateral_g")
+		var steer_v: Variant = src.get("steer_input")
+		var lat_val: float = float(lat_v) if (typeof(lat_v) == TYPE_FLOAT or typeof(lat_v) == TYPE_INT) else 0.0
+		var steer_val: float = float(steer_v) if (typeof(steer_v) == TYPE_FLOAT or typeof(steer_v) == TYPE_INT) else 0.0
 		if absf(lat_val) > 0.05:
 			lat_sign = 1.0 if lat_val >= 0.0 else -1.0
 		elif absf(steer_val) > 0.05:
@@ -115,7 +120,7 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(kart) or delta <= 0.0 or get_tree().paused:
 		return
 	var paused_v: Variant = kart.get("controls_paused")
-	if paused_v != null and bool(paused_v):
+	if typeof(paused_v) == TYPE_BOOL and bool(paused_v):
 		return
 
 	var dt: float = minf(delta, 0.1)
@@ -192,3 +197,4 @@ func _process(delta: float) -> void:
 	rotation.z = lerpf(rotation.z, _initial_rot.z + deg_to_rad(target_roll_deg), smooth_rot)
 	rotation.x = lerpf(rotation.x, _initial_rot.x + deg_to_rad(target_pitch_deg), smooth_pitch)
 	rotation.y = lerpf(rotation.y, _initial_rot.y + deg_to_rad(target_yaw_deg), smooth_rot)
+
