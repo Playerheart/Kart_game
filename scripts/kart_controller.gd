@@ -3,7 +3,7 @@ extends CharacterBody3D
 signal wall_hit(intensity: float)
 signal kart_hit(intensity: float)
 
-# --- Общие геометрические константы (совпадают с tools/generate_kart_assets.py) ---
+# --- Общие геометрические константы (совпадают с tools/kart_assets/) ---
 const STEER_COL_TOP := Vector3(0.0, 0.480, -0.290)
 const STEER_COL_PITCH_RAD: float = -0.710913 # atan2(-0.310, 0.360) = -40.732 deg
 const FRONT_WHEEL_RADIUS: float = 0.135
@@ -21,7 +21,6 @@ const TIE_ROD_NOMINAL_LEN: float = 0.390
 
 const GRIP_OFFSET_L := Vector3(-0.165, 0.005, 0.008)
 const GRIP_OFFSET_R := Vector3(0.165, 0.005, 0.008)
-# Центр шарового шарнира запястья (совпадает с generate_kart_assets_3.py: (±0.018, -0.082, -0.004) в Blender)
 const WRIST_MARKER_L := Vector3(-0.018, -0.004, 0.082)
 const WRIST_MARKER_R := Vector3(0.018, -0.004, 0.082)
 
@@ -38,10 +37,10 @@ const PEDAL_PRESS_DEG: float = -24.0
 const FOOT_REST_PITCH_DEG: float = 58.0
 const FOOT_PRESS_PITCH_DEG: float = 42.0
 
-const UPPER_ARM_LEN: float = 0.27
-const FOREARM_LEN: float = 0.25
-const THIGH_LEN: float = 0.43
-const SHIN_LEN: float = 0.41
+const UPPER_ARM_LEN: float = 0.295
+const FOREARM_LEN: float = 0.265
+const THIGH_LEN: float = 0.435
+const SHIN_LEN: float = 0.410
 
 # --- Физика прокатного карта (Sodi RT10 / Honda GX270 + пилот 75 кг) ---
 @export var total_mass_kg: float = 228.0
@@ -231,24 +230,24 @@ func _upgrade_glb_materials(root: Node) -> void:
 							mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 							var mname: String = orig.resource_name.to_lower()
 
-							if mname.contains("kartred") or mname.contains("platewhite") or mname.contains("wheelyellow"):
+							if mname.contains("chassisred") or mname.contains("chassiswhite") or mname.contains("wheelyellow"):
 								mat.clearcoat_enabled = true
 								mat.clearcoat = 0.90
 								mat.clearcoat_roughness = 0.11
 								mat.roughness = 0.24
-								mat.metallic = 0.28 if mname.contains("kartred") else 0.08
-							elif mname.contains("capgreen") or mname.contains("btnred") or mname.contains("btnblue"):
+								mat.metallic = 0.28 if mname.contains("chassisred") else 0.08
+							elif mname.contains("btnred") or mname.contains("btnblue"):
 								mat.clearcoat_enabled = true
 								mat.clearcoat = 0.55
 								mat.clearcoat_roughness = 0.18
 								mat.roughness = 0.32
-							elif mname.contains("wheelalu") or mname.contains("steelcol") or mname.contains("rimlip") or mname.contains("rodalu") or mname.contains("knucklesteel") or mname.contains("pedalalu") or mname.contains("watchsteel"):
+							elif mname.contains("wheelalu") or mname.contains("steelcol") or mname.contains("rodalu") or mname.contains("knucklesteel") or mname.contains("pedalalu") or mname.contains("wheelbolt"):
 								mat.metallic = 0.94
 								mat.roughness = 0.20
-							elif mname.contains("colbrass") or mname.contains("knucklebrass") or mname.contains("valvebrass"):
+							elif mname.contains("brass"):
 								mat.metallic = 0.90
 								mat.roughness = 0.25
-							elif mname.contains("magrim") or mname.contains("wheelhubdark") or mname.contains("kartframe") or mname.contains("colanodized") or mname.contains("rodjamnut") or mname.contains("knuckledark") or mname.contains("pedalmount") or mname.contains("enginealu"):
+							elif mname.contains("wheelrim") or mname.contains("wheelhub") or mname.contains("chassisframe") or mname.contains("colanodized") or mname.contains("rodnut") or mname.contains("knuckledark") or mname.contains("pedalmount") or mname.contains("enginealu"):
 								mat.metallic = 0.78
 								mat.roughness = 0.32
 							elif mname.contains("wheelgrip") or mname.contains("pedalgrip") or mname.contains("dashrubber"):
@@ -256,46 +255,43 @@ func _upgrade_glb_materials(root: Node) -> void:
 								mat.normal_enabled = true
 								mat.normal_texture = _micro_normal_tex
 								mat.normal_scale = 0.50
-							elif mname.contains("bumperblack"):
+							elif mname.contains("bumper") or mname.contains("plastic"):
 								mat.roughness = 0.54
 								mat.metallic = 0.04
 								mat.normal_enabled = true
 								mat.normal_texture = _micro_normal_tex
 								mat.normal_scale = 0.28
-							elif mname.contains("seatblack"):
-								mat.roughness = 0.38
+							elif mname.contains("seat"):
+								mat.roughness = 0.42
 								mat.clearcoat_enabled = true
-								mat.clearcoat = 0.35
+								mat.clearcoat = 0.25
 								mat.clearcoat_roughness = 0.28
-							elif mname.contains("slickrubber"):
-								mat.roughness = 0.56
+							elif mname.contains("tireslick") or mname.contains("tirebead"):
+								mat.roughness = 0.58
 								mat.normal_enabled = true
 								mat.normal_texture = _micro_normal_tex
 								mat.normal_scale = 0.25
-							elif mname.contains("floorribbed"):
-								mat.roughness = 0.56
-								mat.metallic = 0.16
+							elif mname.contains("flooralu"):
+								mat.roughness = 0.46
+								mat.metallic = 0.55
 								mat.normal_enabled = true
 								mat.normal_texture = _micro_normal_tex
 								mat.normal_scale = 0.24
-							elif mname.contains("suitgrid") or mname.contains("suitcuff") or mname.contains("suitbelt"):
-								mat.roughness = 0.82
+							elif mname.contains("nomex") or mname.contains("suit") or mname.contains("balaclava"):
+								mat.roughness = 0.86
 								mat.normal_enabled = true
 								mat.normal_texture = _fabric_normal_tex
-								mat.normal_scale = 0.30
+								mat.normal_scale = 0.28
 								mat.rim_enabled = true
-								mat.rim = 0.20
-								mat.rim_tint = 0.22
-							elif mname.contains("kneearmor") or mname.contains("glove") or mname.contains("wriststrap"):
-								mat.roughness = 0.78 if (mname.contains("suede") or mname.contains("cuff")) else 0.60
+								mat.rim = 0.16
+								mat.rim_tint = 0.18
+							elif mname.contains("glove") or mname.contains("suede"):
+								mat.roughness = 0.76
 								mat.normal_enabled = true
 								mat.normal_texture = _fabric_normal_tex
-								mat.normal_scale = 0.36
-								mat.rim_enabled = true
-								mat.rim = 0.22
-								mat.rim_tint = 0.20
-							elif mname.contains("shoewhite") or mname.contains("shoesole") or mname.contains("shoeaccent"):
-								mat.roughness = 0.72 if mname.contains("sole") else 0.58
+								mat.normal_scale = 0.34
+							elif mname.contains("boot"):
+								mat.roughness = 0.74
 								mat.normal_enabled = true
 								mat.normal_texture = _fabric_normal_tex
 								mat.normal_scale = 0.22
@@ -307,14 +303,9 @@ func _upgrade_glb_materials(root: Node) -> void:
 								mat.emission_enabled = true
 								mat.emission = Color(0.14, 0.76, 1.0)
 								mat.emission_energy_multiplier = 0.82
-							elif mname.contains("dashbody"):
+							elif mname.contains("dashbody") or mname.contains("carbon"):
 								mat.metallic = 0.20
-								mat.roughness = 0.36
-							elif mname.contains("watchdial"):
-								mat.clearcoat_enabled = true
-								mat.clearcoat = 0.90
-								mat.clearcoat_roughness = 0.06
-								mat.roughness = 0.14
+								mat.roughness = 0.32
 
 							mi.set_surface_override_material(s, mat)
 		for ch in cur.get_children():
@@ -405,14 +396,14 @@ func _build_cockpit_from_blender() -> void:
 	var left_grip := Node3D.new()
 	left_grip.position = GRIP_OFFSET_L
 	_steering_wheel.add_child(left_grip)
-	var lg: Node3D = _load_glb("res://models/racing_glove_left.glb")
+	var lg: Node3D = _load_glb("res://models/driver_glove_l.glb")
 	if lg != null:
 		left_grip.add_child(lg)
 
 	var right_grip := Node3D.new()
 	right_grip.position = GRIP_OFFSET_R
 	_steering_wheel.add_child(right_grip)
-	var rg: Node3D = _load_glb("res://models/racing_glove_right.glb")
+	var rg: Node3D = _load_glb("res://models/driver_glove_r.glb")
 	if rg != null:
 		right_grip.add_child(rg)
 
@@ -451,11 +442,11 @@ func _build_driver_rig() -> void:
 	_r_forearm = _load_glb("res://models/driver_forearm.glb")
 
 	_l_thigh = _load_glb("res://models/driver_thigh.glb")
-	_l_shin = _load_glb("res://models/driver_shin.glb")
-	_l_foot = _load_glb("res://models/driver_foot_left.glb")
+	_l_shin = _load_glb("res://models/driver_calf.glb")
+	_l_foot = _load_glb("res://models/driver_shoe_l.glb")
 	_r_thigh = _load_glb("res://models/driver_thigh.glb")
-	_r_shin = _load_glb("res://models/driver_shin.glb")
-	_r_foot = _load_glb("res://models/driver_foot_right.glb")
+	_r_shin = _load_glb("res://models/driver_calf.glb")
+	_r_foot = _load_glb("res://models/driver_shoe_r.glb")
 
 	for part in [
 		_l_upper_arm, _l_forearm, _r_upper_arm, _r_forearm,
@@ -512,12 +503,12 @@ func _place_tie_rod(rod: Node3D, p_a: Vector3, p_b: Vector3) -> void:
 		return
 	var diff: Vector3 = p_b - p_a
 	var length: float = maxf(0.05, diff.length())
-	var z_axis: Vector3 = diff / length
-	var up_ref: Vector3 = Vector3.UP if absf(z_axis.dot(Vector3.UP)) < 0.96 else Vector3.RIGHT
-	var x_axis: Vector3 = up_ref.cross(z_axis).normalized()
-	var y_axis: Vector3 = z_axis.cross(x_axis).normalized()
+	var y_axis: Vector3 = diff / length
+	var up_ref: Vector3 = Vector3.UP if absf(y_axis.dot(Vector3.UP)) < 0.96 else Vector3.RIGHT
+	var x_axis: Vector3 = up_ref.cross(y_axis).normalized()
+	var z_axis: Vector3 = y_axis.cross(x_axis).normalized()
 	rod.transform = Transform3D(
-		Basis(x_axis, y_axis, z_axis * (length / TIE_ROD_NOMINAL_LEN)),
+		Basis(x_axis, y_axis * (length / TIE_ROD_NOMINAL_LEN), z_axis),
 		(p_a + p_b) * 0.5
 	)
 
@@ -548,13 +539,11 @@ func _update_driver_ik(delta: float) -> void:
 	var l_wrist: Vector3 = col_xform * (GRIP_OFFSET_L + WRIST_MARKER_L)
 	var r_wrist: Vector3 = col_xform * (GRIP_OFFSET_R + WRIST_MARKER_R)
 
-	# Естественное положение плеч (выше оси руля, снижает излом в запястье)
 	var reach_l: float = clampf(-l_wrist.z - 0.19, 0.0, 0.065)
 	var reach_r: float = clampf(-r_wrist.z - 0.19, 0.0, 0.065)
 	var l_shoulder: Vector3 = Vector3(-0.225 + sway_x, 0.520, 0.115 + sway_z - reach_l * 0.40)
 	var r_shoulder: Vector3 = Vector3(0.225 + sway_x, 0.520, 0.115 + sway_z - reach_r * 0.40)
 
-	# Сглаживаем полюс (не точку локтя!), чтобы длина костей всегда оставалась ровно rest_len без деформации шарнира
 	var l_high: float = clampf((l_wrist.y - 0.50) * 4.5, 0.0, 1.0)
 	var r_high: float = clampf((r_wrist.y - 0.50) * 4.5, 0.0, 1.0)
 	var l_pole_target := Vector3(
@@ -575,7 +564,6 @@ func _update_driver_ik(delta: float) -> void:
 	var l_elbow: Vector3 = _solve_two_bone_ik(l_shoulder, l_wrist, UPPER_ARM_LEN, FOREARM_LEN, _l_pole_smooth)
 	var r_elbow: Vector3 = _solve_two_bone_ik(r_shoulder, r_wrist, UPPER_ARM_LEN, FOREARM_LEN, _r_pole_smooth)
 
-	# Распределяем пронацию/супинацию равномерно по длине предплечья
 	var wheel_up: Vector3 = col_xform.basis.y.normalized()
 	var l_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, 0.55)
 	l_forearm_up = l_forearm_up.normalized() if l_forearm_up.length_squared() > 0.001 else Vector3.UP
@@ -584,7 +572,6 @@ func _update_driver_ik(delta: float) -> void:
 	var l_upper_up: Vector3 = Vector3.UP.lerp(l_forearm_up, 0.28).normalized()
 	var r_upper_up: Vector3 = Vector3.UP.lerp(r_forearm_up, 0.28).normalized()
 
-	# Конец предплечья точно в центре шарового шарнира запястья (без пробития манжеты)
 	_place_limb_segment(_l_upper_arm, l_shoulder, l_elbow, l_upper_up, UPPER_ARM_LEN)
 	_place_limb_segment(_l_forearm, l_elbow, l_wrist, l_forearm_up, FOREARM_LEN)
 	_place_limb_segment(_r_upper_arm, r_shoulder, r_elbow, r_upper_up, UPPER_ARM_LEN)
