@@ -213,6 +213,13 @@ func _build_under_kart_shadow() -> void:
 	add_child(sh)
 
 
+func _apply_fallback_normal(mat: StandardMaterial3D, normal_tex: Texture2D, normal_scale_val: float) -> void:
+	if mat.normal_texture == null and normal_tex != null:
+		mat.normal_enabled = true
+		mat.normal_texture = normal_tex
+		mat.normal_scale = normal_scale_val
+
+
 func _upgrade_glb_materials(root: Node) -> void:
 	var stack: Array[Node] = [root]
 	while not stack.is_empty():
@@ -229,83 +236,105 @@ func _upgrade_glb_materials(root: Node) -> void:
 							var mat: StandardMaterial3D = (orig as StandardMaterial3D).duplicate() as StandardMaterial3D
 							mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 							var mname: String = orig.resource_name.to_lower()
+							var has_rough_tex: bool = mat.roughness_texture != null
+							var has_metal_tex: bool = mat.metallic_texture != null
 
 							if mname.contains("chassisred") or mname.contains("chassiswhite") or mname.contains("wheelyellow"):
 								mat.clearcoat_enabled = true
 								mat.clearcoat = 0.90
 								mat.clearcoat_roughness = 0.11
-								mat.roughness = 0.24
-								mat.metallic = 0.28 if mname.contains("chassisred") else 0.08
+								if not has_rough_tex:
+									mat.roughness = 0.24
+								if not has_metal_tex:
+									mat.metallic = 0.28 if mname.contains("chassisred") else 0.08
 							elif mname.contains("btnred") or mname.contains("btnblue"):
 								mat.clearcoat_enabled = true
 								mat.clearcoat = 0.55
 								mat.clearcoat_roughness = 0.18
-								mat.roughness = 0.32
+								if not has_rough_tex:
+									mat.roughness = 0.32
 							elif mname.contains("wheelalu") or mname.contains("steelcol") or mname.contains("rodalu") or mname.contains("knucklesteel") or mname.contains("pedalalu") or mname.contains("wheelbolt"):
-								mat.metallic = 0.94
-								mat.roughness = 0.20
+								if not has_metal_tex:
+									mat.metallic = 0.94
+								if not has_rough_tex:
+									mat.roughness = 0.20
 							elif mname.contains("brass"):
-								mat.metallic = 0.90
-								mat.roughness = 0.25
+								if not has_metal_tex:
+									mat.metallic = 0.90
+								if not has_rough_tex:
+									mat.roughness = 0.25
 							elif mname.contains("wheelrim") or mname.contains("wheelhub") or mname.contains("chassisframe") or mname.contains("colanodized") or mname.contains("rodnut") or mname.contains("knuckledark") or mname.contains("pedalmount") or mname.contains("enginealu"):
-								mat.metallic = 0.78
-								mat.roughness = 0.32
+								if not has_metal_tex:
+									mat.metallic = 0.78
+								if not has_rough_tex:
+									mat.roughness = 0.32
 							elif mname.contains("wheelgrip") or mname.contains("pedalgrip") or mname.contains("dashrubber"):
-								mat.roughness = 0.84
-								mat.normal_enabled = true
-								mat.normal_texture = _micro_normal_tex
-								mat.normal_scale = 0.50
+								if not has_rough_tex:
+									mat.roughness = 0.84
+								_apply_fallback_normal(mat, _micro_normal_tex, 0.50)
 							elif mname.contains("bumper") or mname.contains("plastic"):
-								mat.roughness = 0.54
-								mat.metallic = 0.04
-								mat.normal_enabled = true
-								mat.normal_texture = _micro_normal_tex
-								mat.normal_scale = 0.28
+								if not has_rough_tex:
+									mat.roughness = 0.54
+								if not has_metal_tex:
+									mat.metallic = 0.04
+								_apply_fallback_normal(mat, _micro_normal_tex, 0.28)
 							elif mname.contains("seat"):
-								mat.roughness = 0.42
+								if not has_rough_tex:
+									mat.roughness = 0.42
 								mat.clearcoat_enabled = true
 								mat.clearcoat = 0.25
 								mat.clearcoat_roughness = 0.28
 							elif mname.contains("tireslick") or mname.contains("tirebead"):
-								mat.roughness = 0.58
-								mat.normal_enabled = true
-								mat.normal_texture = _micro_normal_tex
-								mat.normal_scale = 0.25
+								if not has_rough_tex:
+									mat.roughness = 0.58
+								_apply_fallback_normal(mat, _micro_normal_tex, 0.25)
 							elif mname.contains("flooralu"):
-								mat.roughness = 0.46
-								mat.metallic = 0.55
-								mat.normal_enabled = true
-								mat.normal_texture = _micro_normal_tex
-								mat.normal_scale = 0.24
+								if not has_rough_tex:
+									mat.roughness = 0.46
+								if not has_metal_tex:
+									mat.metallic = 0.55
+								_apply_fallback_normal(mat, _micro_normal_tex, 0.24)
 							elif mname.contains("nomex") or mname.contains("suit") or mname.contains("balaclava"):
-								mat.roughness = 0.86
-								mat.normal_enabled = true
-								mat.normal_texture = _fabric_normal_tex
-								mat.normal_scale = 0.28
+								if not has_rough_tex:
+									mat.roughness = 0.86
+								_apply_fallback_normal(mat, _fabric_normal_tex, 0.28)
 								mat.rim_enabled = true
-								mat.rim = 0.16
-								mat.rim_tint = 0.18
+								mat.rim = 0.18
+								mat.rim_tint = 0.20
 							elif mname.contains("glove") or mname.contains("suede"):
-								mat.roughness = 0.76
-								mat.normal_enabled = true
-								mat.normal_texture = _fabric_normal_tex
-								mat.normal_scale = 0.34
+								if not has_rough_tex:
+									mat.roughness = 0.76
+								_apply_fallback_normal(mat, _fabric_normal_tex, 0.34)
+								mat.rim_enabled = true
+								mat.rim = 0.22
+								mat.rim_tint = 0.24
 							elif mname.contains("boot"):
-								mat.roughness = 0.74
-								mat.normal_enabled = true
-								mat.normal_texture = _fabric_normal_tex
-								mat.normal_scale = 0.22
+								if not has_rough_tex:
+									mat.roughness = 0.74
+								_apply_fallback_normal(mat, _fabric_normal_tex, 0.22)
 							elif mname.contains("dashscreen"):
-								mat.roughness = 0.12
+								# Отключаем запечённые в .glb статичные цифры/LED, чтобы не двоились с Label3D
+								mat.albedo_texture = null
+								mat.emission_texture = null
+								mat.roughness_texture = null
+								mat.metallic_texture = null
+								mat.ao_texture = null
+								mat.normal_texture = null
+								mat.normal_enabled = false
+								mat.albedo_color = Color(0.14, 0.44, 0.56)
+								mat.metallic = 0.0
+								mat.roughness = 0.22
 								mat.clearcoat_enabled = true
-								mat.clearcoat = 0.85
-								mat.clearcoat_roughness = 0.06
+								mat.clearcoat = 0.45
+								mat.clearcoat_roughness = 0.16
 								mat.emission_enabled = true
-								mat.emission = Color(0.14, 0.76, 1.0)
-								mat.emission_energy_multiplier = 0.82
+								mat.emission = Color(0.14, 0.66, 0.84)
+								mat.emission_energy_multiplier = 0.62
 							elif mname.contains("dashbody") or mname.contains("carbon"):
-								mat.metallic = 0.20
-								mat.roughness = 0.32
+								if not has_metal_tex:
+									mat.metallic = 0.20
+								if not has_rough_tex:
+									mat.roughness = 0.32
 
 							mi.set_surface_override_material(s, mat)
 		for ch in cur.get_children():
@@ -488,6 +517,8 @@ func _place_limb_segment(seg: Node3D, a: Vector3, b: Vector3, pole_up: Vector3, 
 	var ref_up: Vector3 = pole_up - z_axis * pole_up.dot(z_axis)
 	if ref_up.length_squared() < 0.0025:
 		ref_up = Vector3.FORWARD - z_axis * Vector3.FORWARD.dot(z_axis)
+	if ref_up.length_squared() < 0.0001:
+		ref_up = Vector3.RIGHT - z_axis * Vector3.RIGHT.dot(z_axis)
 	ref_up = ref_up.normalized()
 
 	var x_axis: Vector3 = ref_up.cross(z_axis).normalized()
@@ -642,6 +673,7 @@ func _build_steering_dash_telemetry() -> void:
 	_dash_speed_label.pixel_size = 0.00042
 	_dash_speed_label.modulate = Color(0.03, 0.08, 0.13)
 	_dash_speed_label.outline_size = 0
+	_dash_speed_label.double_sided = false
 	dash_root.add_child(_dash_speed_label)
 
 	var kmh_sub := Label3D.new()
@@ -651,6 +683,7 @@ func _build_steering_dash_telemetry() -> void:
 	kmh_sub.pixel_size = 0.00032
 	kmh_sub.modulate = Color(0.04, 0.14, 0.21)
 	kmh_sub.outline_size = 0
+	kmh_sub.double_sided = false
 	dash_root.add_child(kmh_sub)
 
 	_dash_lap_label = Label3D.new()
@@ -660,6 +693,7 @@ func _build_steering_dash_telemetry() -> void:
 	_dash_lap_label.pixel_size = 0.00028
 	_dash_lap_label.modulate = Color(0.03, 0.09, 0.14)
 	_dash_lap_label.outline_size = 0
+	_dash_lap_label.double_sided = false
 	dash_root.add_child(_dash_lap_label)
 
 	_dash_delta_mat = StandardMaterial3D.new()
@@ -680,6 +714,7 @@ func _build_steering_dash_telemetry() -> void:
 	_dash_delta_label.pixel_size = 0.00028
 	_dash_delta_label.modulate = Color(0.95, 0.98, 1.0)
 	_dash_delta_label.outline_size = 0
+	_dash_delta_label.double_sided = false
 	dash_root.add_child(_dash_delta_label)
 
 
@@ -1167,12 +1202,14 @@ func _update_visuals(delta: float) -> void:
 			var cur_t: float = float(cur_t_v) if cur_t_v != null else 0.0
 			_dash_lap_label.text = str(lap_timer.call("format_time", cur_t))
 		if _dash_delta_label != null and _dash_delta_mat != null:
-			if bool(lap_timer.get("has_delta_val")):
-				var d: float = float(lap_timer.get("last_delta"))
+			var has_delta_v: Variant = lap_timer.get("has_delta_val")
+			var d_v: Variant = lap_timer.get("last_delta")
+			if has_delta_v != null and bool(has_delta_v) and d_v != null:
+				var d: float = float(d_v)
 				if absf(d) < 0.005:
 					d = 0.0
 				_dash_delta_label.text = ("%.2f" % d) if d <= 0.0 else ("+%.2f" % d)
-				_dash_delta_mat.albedo_color = Color(0.08, 0.72, 0.24) if d <= 0.0 else Color(0.84, 0.16, 0.16)
+				_dash_delta_mat.albedo_color = Color(0.05, 0.44, 0.15) if d <= 0.0 else Color(0.84, 0.16, 0.16)
 			else:
 				_dash_delta_label.text = "0.00"
 				_dash_delta_mat.albedo_color = Color(0.08, 0.18, 0.25)
