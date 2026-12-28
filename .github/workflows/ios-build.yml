@@ -1,9 +1,3 @@
-Ниже — полный исправленный ios-build.yml с нормальным захватом кодов возврата, полным выводом хвоста логов (включая build/blender.log), безопасной проверкой models/opponent_kart.glb / models/*.glb и выгрузкой всех логов сборки в артефакт при падении.
-Суть изменений
- * В шаге Install Blender & Generate GLB 3D Assets отключён ранний выход до вывода диагностики: код возврата Blender сохраняется в BLENDER_RC=${PIPESTATUS[0]}, печатается понятная ошибка (::error::) и хвост build/blender.log.
- * Добавлена явная проверка отсутствующего models/opponent_kart.glb со списком реально созданных файлов в models/.
- * В шаге Extract & Summarize Errors (on failure) помимо grep добавлен fallback tail -n 60 для каждого лога, если ключевые слова не нашлись (именно из-за этого в прошлом build/errors.txt было всего 176 байт).
- * В Upload Errors Report теперь загружается не только build/errors.txt, но и все доступные логи (build/*.log), чтобы не терять реальный traceback.
 name: Build Unsigned iOS IPA (Godot 4 + Blender)
 
 on:
