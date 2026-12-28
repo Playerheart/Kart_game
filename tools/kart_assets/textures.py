@@ -20,7 +20,7 @@ _FONT_5X7 = {
     "3": ("####.", "....#", "....#", ".###.", "....#", "....#", "####."),
     "4": ("...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."),
     "5": ("#####", "#....", "####.", "....#", "....#", "#...#", ".###."),
-    "6": (".###.", "#....", "#....", "####.", "#...#", "#...#", ".###."),
+    "6": (".###.", "#....", "####.", "#...#", "#...#", "#...#", ".###."),
     "7": ("#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."),
     "8": (".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."),
     "9": (".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."),
@@ -33,22 +33,33 @@ _FONT_5X7 = {
     "G": (".####", "#....", "#....", "#..##", "#...#", "#...#", ".####"),
     "H": ("#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"),
     "I": (".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."),
+    "J": ("..###", "...#.", "...#.", "...#.", "#..#.", "#..#.", ".##.."),
     "K": ("#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"),
     "L": ("#....", "#....", "#....", "#....", "#....", "#....", "#####"),
     "M": ("#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"),
     "N": ("#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"),
     "O": (".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."),
     "P": ("####.", "#...#", "#...#", "####.", "#....", "#....", "#...."),
+    "Q": (".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"),
     "R": ("####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"),
     "S": (".####", "#....", "#....", ".###.", "....#", "....#", "####."),
     "T": ("#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."),
     "U": ("#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."),
     "V": ("#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."),
     "W": ("#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#"),
+    "X": ("#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"),
+    "Y": ("#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."),
+    "Z": ("#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"),
     ":": (".....", "..#..", "..#..", ".....", "..#..", "..#..", "....."),
     ".": (".....", ".....", ".....", ".....", ".....", ".##..", ".##.."),
+    ",": (".....", ".....", ".....", ".....", "..##.", "..##.", ".#..."),
     "-": (".....", ".....", ".....", ".###.", ".....", ".....", "....."),
+    "+": (".....", "..#..", "..#..", "#####", "..#..", "..#..", "....."),
     "/": ("....#", "...#.", "...#.", "..#..", ".#...", ".#...", "#...."),
+    "%": ("##..#", "##.#.", "...#.", "..#..", ".#...", ".#.##", "#..##"),
+    "!": ("..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.."),
+    "'": ("..#..", "..#..", ".#...", ".....", ".....", ".....", "....."),
+    "°": (".##..", "#..#.", "#..#.", ".##..", ".....", ".....", "....."),
     " ": (".....", ".....", ".....", ".....", ".....", ".....", "....."),
 }
 
@@ -159,6 +170,13 @@ def _fill_rect(buf, width, height, x0, y0, x1, y1, rgb):
             buf[idx + 1] = g
             buf[idx + 2] = b
             buf[idx + 3] = 1.0
+
+
+def _text_width(text, scale, bold=False):
+    if not text:
+        return 0
+    extra = max(1, scale // 4) if bold else 0
+    return (len(text) * 6 - 1) * scale + extra
 
 
 def _draw_text(buf, width, height, text, x0, y0, scale, rgb, bold=False):
@@ -294,9 +312,13 @@ def make_slick_tire_pbr_textures(name_prefix="TexSlickTire", width=1024, height=
     tread_h = TIRE_V_TREAD_HALF
     shoulder_end = tread_h + 0.06
     two_pi = 2.0 * math.pi
+    dimp_v_list = (0.045, 0.145)
+    dimp_u_list = (0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875)
+    dimp_v_r = 0.010
+    dimp_u_r = 0.0050  # 1:1 circular ratio on 2:1 UV aspect (no overlap across 8 indicators)
 
     for y in range(height):
-        v = y / float(height - 1)
+        v = y / float(max(1, height - 1))
         dist = abs(v - 0.5)
         row_off = y * width
         for x in range(width):
@@ -317,20 +339,29 @@ def make_slick_tire_pbr_textures(name_prefix="TexSlickTire", width=1024, height=
                 ao = 0.90 + 0.10 * wear
                 rough = 0.44 + 0.16 * (1.0 - wear) + grain * 0.8
 
-                # Subtle recessed wear indicator dimples around tread circumference
-                for dimp_v in (0.045, 0.145):
+                # Discrete circular wear indicator dimples around tread circumference
+                dimp_hit = False
+                for dimp_v in dimp_v_list:
                     dv = abs(dist - dimp_v)
-                    if dv < 0.010:
-                        for dimp_u in (0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875):
-                            du = abs(((u - dimp_u + 0.5) % 1.0) - 0.5) * 4.5
-                            rad = math.sqrt(du * du + (dv / 0.010) ** 2)
-                            if rad < 1.0:
-                                depth = 1.0 - rad * rad
-                                h -= 0.42 * depth
-                                r *= 0.62
-                                g *= 0.62
-                                b *= 0.62
-                                ao *= 0.72
+                    if dv < dimp_v_r:
+                        dv_n = dv / dimp_v_r
+                        for dimp_u in dimp_u_list:
+                            du_raw = abs(((u - dimp_u + 0.5) % 1.0) - 0.5)
+                            if du_raw < dimp_u_r:
+                                du_n = du_raw / dimp_u_r
+                                rad_sq = du_n * du_n + dv_n * dv_n
+                                if rad_sq < 1.0:
+                                    depth = 1.0 - rad_sq
+                                    h -= 0.42 * depth
+                                    shade_d = 1.0 - 0.38 * depth
+                                    r *= shade_d
+                                    g *= shade_d
+                                    b *= shade_d
+                                    ao *= 1.0 - 0.28 * depth
+                                    dimp_hit = True
+                                    break
+                        if dimp_hit:
+                            break
 
                 # Faint chalk alignment marks on outer tread edge
                 if tread_h - 0.036 < dist < tread_h - 0.008:
@@ -339,7 +370,7 @@ def make_slick_tire_pbr_textures(name_prefix="TexSlickTire", width=1024, height=
                         if du < 0.013:
                             r, g, b = 0.72, 0.66, 0.36
                             rough = 0.72
-                            is_paint = True
+                            ao = max(ao, 0.94)
                             break
 
                 # Faint mold parting seam along exact centerline
@@ -410,13 +441,13 @@ def make_slick_tire_pbr_textures(name_prefix="TexSlickTire", width=1024, height=
 
 
 def make_barrier_tire_pbr_textures(name_prefix="TexBarrierTire", width=512, height=256):
-    """Molded block/chevron tread texture set for indoor track tire barriers."""
+    """Molded block/chevron tread texture set for indoor track tire barriers (periodic in U and V)."""
     albedo_buf = _alloc_rgba(width, height)
     orm_buf = _alloc_rgba(width, height)
     heights = _alloc_height(width, height)
 
     for y in range(height):
-        v = y / float(height - 1)
+        v = y / float(height)
         dist = abs(v - 0.5)
         row_off = y * width
         for x in range(width):
@@ -431,7 +462,7 @@ def make_barrier_tire_pbr_textures(name_prefix="TexBarrierTire", width=512, heig
                     or abs(dist - 0.232) < 0.012
                 )
                 skew = dist * 0.42
-                sipe_phase = ((u * 26.0 + skew * 6.0) % 1.0)
+                sipe_phase = (u * 26.0 + skew * 6.0) % 1.0
                 in_sipe = sipe_phase < 0.16
                 if in_channel or in_sipe:
                     h = 0.14 + micro * 0.5
@@ -484,10 +515,15 @@ def make_leather_pbr_textures(
     orm_buf = _alloc_rgba(size, size)
     heights = _alloc_height(size, size)
     br, bg, bb = base_rgb
-    cell = 16
+    cell = 16 * max(1, size // 256)
+    half_cell = cell * 0.5
+    hole_r_sq = 6.2 * (cell / 16.0) ** 2
 
     for y in range(size):
         row_off = y * size
+        row_idx = y // cell
+        oy = (y % cell) - half_cell
+        shift_x = (row_idx & 1) * (cell // 2)
         for x in range(size):
             n_coarse = _periodic_value_noise(x, y, size, size, 16, 16, 5)
             n_fine = _periodic_value_noise(x, y, size, size, 48, 48, 13)
@@ -505,12 +541,10 @@ def make_leather_pbr_textures(
                 rough = _clamp01(rough_base + (0.5 - n_fine) * 0.12)
 
             if perforated:
-                row_idx = y // cell
-                ox = (x + (row_idx & 1) * (cell // 2)) % cell - cell * 0.5
-                oy = (y % cell) - cell * 0.5
+                ox = (x + shift_x) % cell - half_cell
                 dist_sq = ox * ox + oy * oy
-                if dist_sq < 6.2:
-                    t = 1.0 - dist_sq / 6.2
+                if dist_sq < hole_r_sq:
+                    t = 1.0 - dist_sq / hole_r_sq
                     h -= 0.72 * t
                     shade -= 0.048 * t
                     ao *= 1.0 - 0.55 * t
@@ -550,14 +584,15 @@ def make_brushed_metal_pbr_textures(
     orm_buf = _alloc_rgba(size, size)
     heights = _alloc_height(size, size)
     br, bg, bb = base_rgb
-    half = size * 0.5
+    half = (size - 1) * 0.5
+    inv_half = 2.0 / float(max(1, size - 1))
 
     for y in range(size):
         row_off = y * size
+        dy = (y - half) * inv_half
         for x in range(size):
             if radial:
-                dx = (x - half) / half
-                dy = (y - half) / half
+                dx = (x - half) * inv_half
                 r = math.sqrt(dx * dx + dy * dy)
                 band = 0.5 + 0.5 * math.sin(r * 165.0)
                 noise = (_hash2d(int(r * 256.0), 0, 53) - 0.5) * 0.25
@@ -645,20 +680,24 @@ def make_barrel_pbr_textures(
     sr, sg, sb = stripe_rgb
 
     for y in range(height):
-        v = y / float(height - 1)
+        v = y / float(max(1, height - 1))
         row_off = y * width
         for x in range(width):
             u = x / float(width)
             grain = (_periodic_value_noise(x, y, width, height, 32, 32, 131) - 0.5) * 0.04
             scuff = (_periodic_value_noise(x, y, width, height, 12, 6, 137) - 0.5) * 0.05
-            r, g, b = br + grain + scuff * 0.3, bg + grain + scuff * 0.3, bb + grain * 0.6
+            r = br + grain + scuff * 0.3
+            g = bg + grain + scuff * 0.3
+            b = bb + grain * 0.6 + scuff * 0.3
             h = 0.5 + grain * 3.0
             rough = 0.40 + abs(scuff) * 1.4
             ao = 0.94
 
             # Subtle rubber scuff band near kart bumper height (v ~ 0.14..0.28)
             if 0.12 < v < 0.28:
-                scuff_mask = max(0.0, 1.0 - abs(v - 0.20) / 0.08) * max(0.0, _periodic_value_noise(x, y, width, height, 10, 4, 149) - 0.42)
+                scuff_mask = max(0.0, 1.0 - abs(v - 0.20) / 0.08) * max(
+                    0.0, _periodic_value_noise(x, y, width, height, 10, 4, 149) - 0.42
+                )
                 if scuff_mask > 0.0:
                     mix = min(0.55, scuff_mask * 1.2)
                     r = r * (1.0 - mix) + 0.10 * mix
@@ -673,14 +712,13 @@ def make_barrel_pbr_textures(
                 if abs(v - 0.35) < 0.010 or abs(v - 0.43) < 0.010 or abs(v - 0.60) < 0.010 or abs(v - 0.68) < 0.010:
                     r, g, b = 0.10, 0.12, 0.14
                     rough = 0.46
+                elif in_band_low and (((u * 12.0 + (v - 0.35) * 6.0) % 1.0) < 0.42):
+                    r, g, b = 0.10, 0.12, 0.14
+                    rough = 0.36
                 else:
-                    if in_band_low and (((u * 12.0 + (v - 0.35) * 6.0) % 1.0) < 0.42):
-                        r, g, b = 0.10, 0.12, 0.14
-                        rough = 0.36
-                    else:
-                        r, g, b = sr, sg, sb
-                        rough = 0.22
-                        h += 0.06
+                    r, g, b = sr, sg, sb
+                    rough = 0.22
+                    h += 0.06
 
             heights[row_off + x] = _clamp01(h)
             idx = (row_off + x) * 4
@@ -707,10 +745,15 @@ def make_brake_disc_pbr_textures(name_prefix="TexBrakeDisc", size=256):
     albedo_buf = _alloc_rgba(size, size)
     orm_buf = _alloc_rgba(size, size)
     heights = _alloc_height(size, size)
-    inv_half = 2.0 / float(size)
-    half = size * 0.5
-    bolt_angles = [k * (2.0 * math.pi / 6.0) for k in range(6)]
-    hole_rows = [k * (2.0 * math.pi / 6.0) for k in range(6)]
+    half = (size - 1) * 0.5
+    inv_half = 2.0 / float(max(1, size - 1))
+    step = 2.0 * math.pi / 6.0
+    bolts = [(math.cos(k * step) * 0.39, math.sin(k * step) * 0.39) for k in range(6)]
+    holes = [
+        (math.cos(k * step + hr_idx * 0.14) * hr, math.sin(k * step + hr_idx * 0.14) * hr)
+        for k in range(6)
+        for hr_idx, hr in enumerate((0.64, 0.77, 0.90))
+    ]
 
     for y in range(size):
         dy = (y - half) * inv_half
@@ -718,39 +761,32 @@ def make_brake_disc_pbr_textures(name_prefix="TexBrakeDisc", size=256):
         for x in range(size):
             dx = (x - half) * inv_half
             r = math.sqrt(dx * dx + dy * dy)
-            ang = math.atan2(dy, dx)
 
             if r > 0.52:
+                groove = math.sin(r * 210.0)
                 col_r, col_g, col_b = 0.62, 0.64, 0.68
-                h = 0.62 + 0.14 * math.sin(r * 210.0)
+                h = 0.62 + 0.14 * groove
                 ao = 0.96
-                rough = 0.24 + 0.06 * math.sin(r * 210.0)
+                rough = 0.24 + 0.06 * groove
                 metal = 0.96
 
-                # Cross-drilled ventilation holes (6 swept rows x 3 holes)
-                for base_a in hole_rows:
-                    for hr_idx, hr in enumerate((0.64, 0.77, 0.90)):
-                        ha = base_a + hr_idx * 0.14
-                        hx = math.cos(ha) * hr
-                        hy = math.sin(ha) * hr
-                        ddx = dx - hx
-                        ddy = dy - hy
-                        if ddx * ddx + ddy * ddy < 0.0020:
-                            col_r, col_g, col_b = 0.04, 0.04, 0.05
-                            h = 0.02
-                            ao = 0.20
-                            rough = 0.85
-                            metal = 0.20
-                            break
+                for hx, hy in holes:
+                    ddx = dx - hx
+                    ddy = dy - hy
+                    if ddx * ddx + ddy * ddy < 0.0020:
+                        col_r, col_g, col_b = 0.04, 0.04, 0.05
+                        h = 0.02
+                        ao = 0.20
+                        rough = 0.85
+                        metal = 0.20
+                        break
             else:
                 col_r, col_g, col_b = 0.22, 0.24, 0.28
                 h = 0.52
                 ao = 0.88
                 rough = 0.36
                 metal = 0.86
-                for ba in bolt_angles:
-                    bx = math.cos(ba) * 0.39
-                    by = math.sin(ba) * 0.39
+                for bx, by in bolts:
                     ddx = dx - bx
                     ddy = dy - by
                     if ddx * ddx + ddy * ddy < 0.0028:
@@ -805,8 +841,8 @@ def make_number_plate_texture(
 
     clean = number_str.strip() or "1"
     total_cols = len(clean) * 6 - 1
-    scale = min(16, max(4, (size - border * 4 - 20) // max(1, total_cols)))
-    text_w = total_cols * scale
+    scale = min(16, max(1, (size - border * 4 - 20) // max(1, total_cols)))
+    text_w = _text_width(clean, scale, bold=True)
     text_h = 7 * scale
     x0 = (size - text_w) // 2
     y0 = (size - text_h) // 2
@@ -824,6 +860,7 @@ def make_dash_screen_textures(
     lap_str="0:34.8",
     delta_str="-0.18",
     temp_str="64C",
+    best_str="34.5",
 ):
     """MyChron-style karting telemetry display with Albedo + Emission maps."""
     albedo_buf = _alloc_rgba(width, height)
@@ -843,7 +880,7 @@ def make_dash_screen_textures(
     _fill_rect(albedo_buf, width, height, 0, 0, width, height, bg_alb)
     _fill_rect(emit_buf, width, height, 0, 0, width, height, bg_emit)
 
-    # Outer bezel border
+    # Outer bezel border and section dividers
     for buf_dst in (albedo_buf, emit_buf):
         _fill_rect(buf_dst, width, height, 8, 8, width - 8, 11, frame_col)
         _fill_rect(buf_dst, width, height, 8, height - 11, width - 8, height - 8, frame_col)
@@ -872,23 +909,37 @@ def make_dash_screen_textures(
         if lit:
             _fill_rect(emit_buf, width, height, sx, 206, sx + 24, 234, c)
 
+    speed_clean = speed_str.strip() or "0"
+    speed_cols = len(speed_clean) * 6 - 1
+    speed_scale = min(8, max(3, 153 // max(1, speed_cols)))
+    speed_w = _text_width(speed_clean, speed_scale, bold=True)
+    speed_y = 102 + (8 - speed_scale) * 3
+    kmh_x = 30 + speed_w + 12
+
+    rpm_clean = rpm_str.strip() or "0"
+    rpm_cols = len(rpm_clean) * 6 - 1
+    rpm_scale = min(5, max(2, 220 // max(1, rpm_cols)))
+
+    delta_clean = delta_str.strip()
+    delta_col = red_col if delta_clean.startswith("+") else green_col
+
     # Upper row: SPEED & RPM
     for buf_dst in (albedo_buf, emit_buf):
         _draw_text(buf_dst, width, height, "SPEED", 28, 166, 2, label_col)
-        _draw_text(buf_dst, width, height, speed_str, 30, 102, 8, white_col, bold=True)
-        _draw_text(buf_dst, width, height, "KMH", 146, 108, 3, cyan_col)
+        _draw_text(buf_dst, width, height, speed_clean, 30, speed_y, speed_scale, white_col, bold=True)
+        _draw_text(buf_dst, width, height, "KMH", kmh_x, 108, 3, cyan_col)
 
         _draw_text(buf_dst, width, height, "RPM", 274, 166, 2, label_col)
-        _draw_text(buf_dst, width, height, rpm_str, 274, 114, 5, amber_col, bold=True)
+        _draw_text(buf_dst, width, height, rpm_clean, 274, 114, rpm_scale, amber_col, bold=True)
 
         # Lower row: LAP, BEST, DELTA, TEMP
         _draw_text(buf_dst, width, height, "LAP", 28, 58, 2, label_col)
         _draw_text(buf_dst, width, height, lap_str, 28, 28, 3, white_col)
         _draw_text(buf_dst, width, height, "BEST", 168, 58, 2, label_col)
-        _draw_text(buf_dst, width, height, "34.5", 168, 28, 2, cyan_col)
+        _draw_text(buf_dst, width, height, best_str, 168, 28, 2, cyan_col)
 
         _draw_text(buf_dst, width, height, "DELTA", 274, 58, 2, label_col)
-        _draw_text(buf_dst, width, height, delta_str, 274, 28, 3, green_col)
+        _draw_text(buf_dst, width, height, delta_clean, 274, 28, 3, delta_col)
         _draw_text(buf_dst, width, height, "TEMP", 412, 58, 2, label_col)
         _draw_text(buf_dst, width, height, temp_str, 412, 28, 3, white_col)
 
