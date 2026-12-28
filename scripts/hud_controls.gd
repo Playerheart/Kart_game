@@ -1,5 +1,8 @@
 extends CanvasLayer
 
+signal restart_requested
+signal pause_toggled(paused: bool)
+
 # Современный полупрозрачный HUD в стиле Real Racing 3:
 # - Полный multi-touch на ГАЗ, ТОРМОЗ и горизонтальный слайдер руления
 # - Страховка от залипания касаний (пауза, финиш, сворачивание, отмена жеста)
@@ -103,6 +106,45 @@ func _ready() -> void:
 	_apply_safe_area()
 	call_deferred("_apply_safe_area")
 	call_deferred("_apply_layout_and_mode")
+
+
+func _process(_delta: float) -> void:
+	if lap_timer != null:
+		var cur_lap_v: Variant = lap_timer.get("current_lap")
+		var tot_laps_v: Variant = lap_timer.get("total_laps")
+		if cur_lap_v != null and tot_laps_v != null:
+			_lap_lbl.text = "КРУГ %d / %d" % [int(cur_lap_v), maxi(1, int(tot_laps_v))]
+
+		if lap_timer.has_method("format_time"):
+			var cur_t_v: Variant = lap_timer.get("current_lap_time")
+			var cur_t: float = float(cur_t_v) if cur_t_v != null else 0.0
+			_time_lbl.text = str(lap_timer.call("format_time", cur_t))
+
+			var best_t_v: Variant = lap_timer.get("best_lap_time")
+			var best_t: float = float(best_t_v) if best_t_v != null else 0.0
+			if best_t > 0.0:
+				_best_lbl.text = "ЛУЧШ. %s" % str(lap_timer.call("format_time", best_t))
+			else:
+				_best_lbl.text = "ЛУЧШ. --:--.--"
+
+		var has_delta_v: Variant = lap_timer.get("has_delta_val")
+		if has_delta_v != null and bool(has_delta_v):
+			var d_v: Variant = lap_timer.get("last_delta")
+			var d: float = float(d_v) if d_v != null else 0.0
+			if absf(d) < 0.005:
+				d = 0.0
+			_delta_lbl.text = ("%.2f" % d) if d <= 0.0 else ("+%.2f" % d)
+			var d_col := Color(0.24, 0.94, 0.48) if d <= 0.0 else Color(1.0, 0.36, 0.36)
+			_delta_lbl.add_theme_color_override("font_color", d_col)
+		else:
+			_delta_lbl.text = ""
+
+	if kart != null:
+		_speed_lbl.text = "%02d KM/H" % roundi(float(kart.call("get_speed_kmh")))
+
+		if _tilt_indicator_bar != null and _tilt_indicator_bar.visible and _tilt_puck != null:
+			var steer_val: float = clampf(float(kart.get("steer_input")), -1.0, 1.0)
+			_tilt_puck.position = Vector2(lerpf(2.0, 162.0, steer_val * 0.5 + 0.5), -2.0)
 
 
 func _bind_lap_timer() -> void:
@@ -838,7 +880,8 @@ func _on_race_finished(best_lap: float) -> void:
 	_reset_active_inputs()
 	if kart != null:
 		kart.set("controls_paused", true)
-	if lap_timer != null:
+	pause_toggled.emit(true)
+	if lap_timer != null and lap_timer.has_method("format_time"):
 		_finish_time_lbl.text = "ЛУЧШИЙ КРУГ: %s" % str(lap_timer.call("format_time", best_lap))
 	_finish_overlay.visible = true
 
@@ -856,6 +899,7 @@ func _open_settings() -> void:
 	_reset_active_inputs()
 	if kart != null:
 		kart.set("controls_paused", true)
+	pause_toggled.emit(true)
 	_refresh_settings_ui()
 	_settings_overlay.visible = true
 
@@ -863,8 +907,10 @@ func _open_settings() -> void:
 func _close_settings() -> void:
 	_save_settings()
 	_settings_overlay.visible = false
-	if kart != null and not _finish_overlay.visible:
-		kart.set("controls_paused", false)
+	if not _finish_overlay.visible:
+		if kart != null:
+			kart.set("controls_paused", false)
+		pause_toggled.emit(false)
 
 
 func _enter_layout_edit_mode() -> void:
@@ -880,11 +926,14 @@ func _restart_race() -> void:
 	_reset_active_inputs()
 	_settings_overlay.visible = false
 	_finish_overlay.visible = false
-	if lap_timer != null:
-		lap_timer.call("reset_session")
-	if kart != null:
-		kart.call("reset_to_start")
-		kart.set("controls_paused", false)
+	if not restart_requested.get_connections().is_empty():
+		restart_requested.emit()
+	else:
+		if lap_timer != null:
+			lap_timer.call("reset_session")
+		if kart != null:
+			kart.call("reset_to_start")
+			kart.set("controls_paused", false)
 
 
 func _refresh_settings_ui() -> void:
@@ -998,4 +1047,182 @@ func _apply_layout_and_mode() -> void:
 
 
 func _on_pedal_input(ev: InputEvent, is_gas: bool) -> void:
-	var pad: Panel = _gas_
+	var pad: Panel = _gas_pad if is_gas else _brake_pad
+	var prop: String = "touch_throttle" if is_gas else "touch_brake"
+	var active_sb: StyleBoxFlat = _gas_active_sb if is_gas else _brake_active_sb
+
+	if ev is InputEventScreenTouch:
+		var st := ev as InputEventScreenTouch
+		if st.pressed and not st.canceled:
+			if _edit_mode:
+				if _drag_touch_id == -1 or _drag_touch_id == MOUSE_POINTER_ID:
+					_drag_touch_id = st.index
+					_drag_target = pad
+					_drag_start_global = pad.get_global_transform_with_canvas() * st.position
+					_drag_start_center = pad.position + pad.size * 0.5
+				return
+			if _is_controls_blocked():
+				return
+			if is_gas:
+				if _gas_touch_id == -1 or _gas_touch_id == MOUSE_POINTER_ID:
+					_gas_touch_id = st.index
+				else:
+					return
+			else:
+				if _brake_touch_id == -1 or _brake_touch_id == MOUSE_POINTER_ID:
+					_brake_touch_id = st.index
+				else:
+					return
+			kart.set(prop, 1.0)
+			pad.add_theme_stylebox_override("panel", active_sb)
+		else:
+			if _edit_mode and st.index == _drag_touch_id:
+				_drag_touch_id = -1
+				_drag_target = null
+			elif is_gas and st.index == _gas_touch_id:
+				_release_pedal(true)
+			elif not is_gas and st.index == _brake_touch_id:
+				_release_pedal(false)
+		return
+
+	if ev is InputEventMouseButton:
+		var mb := ev as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			if _edit_mode:
+				if _drag_touch_id == -1:
+					_drag_touch_id = MOUSE_POINTER_ID
+					_drag_target = pad
+					_drag_start_global = pad.get_global_transform_with_canvas() * mb.position
+					_drag_start_center = pad.position + pad.size * 0.5
+				return
+			if _is_controls_blocked():
+				return
+			if is_gas:
+				if _gas_touch_id == -1:
+					_gas_touch_id = MOUSE_POINTER_ID
+				else:
+					return
+			else:
+				if _brake_touch_id == -1:
+					_brake_touch_id = MOUSE_POINTER_ID
+				else:
+					return
+			kart.set(prop, 1.0)
+			pad.add_theme_stylebox_override("panel", active_sb)
+		else:
+			if _edit_mode and _drag_touch_id == MOUSE_POINTER_ID:
+				_drag_touch_id = -1
+				_drag_target = null
+			elif is_gas and _gas_touch_id == MOUSE_POINTER_ID:
+				_release_pedal(true)
+			elif not is_gas and _brake_touch_id == MOUSE_POINTER_ID:
+				_release_pedal(false)
+
+
+func _on_slider_input(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch:
+		var st := ev as InputEventScreenTouch
+		if st.pressed and not st.canceled:
+			if _edit_mode:
+				if _drag_touch_id == -1 or _drag_touch_id == MOUSE_POINTER_ID:
+					_drag_touch_id = st.index
+					_drag_target = _slider_pad
+					_drag_start_global = _slider_pad.get_global_transform_with_canvas() * st.position
+					_drag_start_center = _slider_pad.position + _slider_pad.size * 0.5
+				return
+			if _is_controls_blocked():
+				return
+			if _slider_touch_id == -1 or _slider_touch_id == MOUSE_POINTER_ID:
+				_slider_touch_id = st.index
+				if _slider_knob != null and _slider_knob_active_sb != null:
+					_slider_knob.add_theme_stylebox_override("panel", _slider_knob_active_sb)
+				_update_steer_from_local_x(st.position.x)
+		else:
+			if _edit_mode and st.index == _drag_touch_id:
+				_drag_touch_id = -1
+				_drag_target = null
+			elif st.index == _slider_touch_id:
+				_release_slider()
+		return
+
+	if ev is InputEventMouseButton:
+		var mb := ev as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			if _edit_mode:
+				if _drag_touch_id == -1:
+					_drag_touch_id = MOUSE_POINTER_ID
+					_drag_target = _slider_pad
+					_drag_start_global = _slider_pad.get_global_transform_with_canvas() * mb.position
+					_drag_start_center = _slider_pad.position + _slider_pad.size * 0.5
+				return
+			if _is_controls_blocked():
+				return
+			if _slider_touch_id == -1:
+				_slider_touch_id = MOUSE_POINTER_ID
+				if _slider_knob != null and _slider_knob_active_sb != null:
+					_slider_knob.add_theme_stylebox_override("panel", _slider_knob_active_sb)
+				_update_steer_from_local_x(mb.position.x)
+		else:
+			if _edit_mode and _drag_touch_id == MOUSE_POINTER_ID:
+				_drag_touch_id = -1
+				_drag_target = null
+			elif _slider_touch_id == MOUSE_POINTER_ID:
+				_release_slider()
+
+
+func _update_drag_from_global(global_pos: Vector2) -> void:
+	if _drag_target == null:
+		return
+	var area: Vector2 = _get_safe_area_size()
+	var delta_g: Vector2 = global_pos - _drag_start_global
+	var new_center: Vector2 = _clamp_pad_center(_drag_start_center + delta_g, _drag_target.size, area, 82.0)
+	_drag_target.position = new_center - _drag_target.size * 0.5
+
+	var sm = get_node_or_null("/root/SettingsManager")
+	if sm != null:
+		var norm := Vector2(
+			clampf(new_center.x / maxf(1.0, area.x), 0.0, 1.0),
+			clampf(new_center.y / maxf(1.0, area.y), 0.0, 1.0)
+		)
+		if _drag_target == _gas_pad:
+			sm.gas_pos = norm
+		elif _drag_target == _brake_pad:
+			sm.brake_pos = norm
+		elif _drag_target == _slider_pad:
+			sm.slider_pos = norm
+
+
+func _update_steer_from_local_x(local_x: float) -> void:
+	if _slider_pad == null:
+		return
+	var pad_w: float = _slider_pad.size.x
+	var knob_w: float = _slider_knob.size.x if _slider_knob != null else 0.0
+	var min_x: float = 8.0 + knob_w * 0.5
+	var max_x: float = pad_w - 8.0 - knob_w * 0.5
+	var raw: float = 0.0
+	if max_x > min_x:
+		raw = clampf(((local_x - min_x) / (max_x - min_x)) * 2.0 - 1.0, -1.0, 1.0)
+	if absf(raw) < 0.04:
+		raw = 0.0
+	if kart != null:
+		kart.set("slider_steer_value", raw)
+	_update_slider_knob_visual(raw)
+
+
+func _update_slider_knob_visual(steer_val: float) -> void:
+	if _slider_pad == null or _slider_knob == null:
+		return
+	var pad_w: float = _slider_pad.size.x
+	var pad_h: float = _slider_pad.size.y
+	var knob_w: float = _slider_knob.size.x
+	var knob_h: float = _slider_knob.size.y
+	var t: float = clampf(steer_val, -1.0, 1.0) * 0.5 + 0.5
+	var max_left: float = maxf(8.0, pad_w - knob_w - 8.0)
+	_slider_knob.position = Vector2(
+		lerpf(8.0, max_left, t),
+		(pad_h - knob_h) * 0.5
+	)
