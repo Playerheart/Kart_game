@@ -18,7 +18,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           lfs: true
 
@@ -68,6 +68,15 @@ jobs:
           "$BLENDER_BIN" --version
           "$BLENDER_BIN" --background --factory-startup --python-exit-code 1 --python tools/generate_kart_assets.py 2>&1 | tee build/blender.log
           test -s models/opponent_kart.glb
+          GLB_COUNT=0
+          for glb in models/*.glb; do
+            if [ ! -s "$glb" ]; then
+              echo "::error::Empty GLB file: $glb"
+              exit 1
+            fi
+            GLB_COUNT=$((GLB_COUNT + 1))
+          done
+          echo "Generated non-empty GLB files: $GLB_COUNT"
           ls -lh models/
 
       - name: Download Godot 4.3 & iOS Export Templates
@@ -98,11 +107,23 @@ jobs:
           set -euo pipefail
           mkdir -p build
           /Applications/Godot.app/Contents/MacOS/Godot --headless --import --quit 2>&1 | tee build/import.log
-          /Applications/Godot.app/Contents/MacOS/Godot --headless --quit-after 3 2>&1 | tee build/smoke.log || true
+          set +e
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --quit-after 3 2>&1 | tee build/smoke.log
+          SMOKE_RC=${PIPESTATUS[0]}
+          set -e
 
-          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script|Could not preload" build/import.log build/smoke.log; then
-            echo "::error::GDScript parse or load error detected!"
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script|Failed to load resource|Could not preload|USER ERROR:" build/import.log build/smoke.log; then
+            echo "::error::GDScript parse, resource, or runtime error detected!"
             exit 1
+          fi
+
+          if grep -E "^ERROR:" build/import.log build/smoke.log; then
+            echo "::warning::Godot reported ERROR lines (see build/import.log and build/smoke.log)."
+          fi
+
+          if [ "$SMOKE_RC" -ne 0 ]; then
+            echo "::error::Godot headless smoke-test exited with code $SMOKE_RC"
+            exit "$SMOKE_RC"
           fi
 
       - name: Export iOS Xcode Project
@@ -123,13 +144,17 @@ jobs:
           fi
 
           plutil -lint KartPOV.xcodeproj/project.pbxproj || true
-          sed -i '' -E 's/DEVELOPMENT_TEAM = ?;?/DEVELOPMENT_TEAM = "";/g' KartPOV.xcodeproj/project.pbxproj || true
+          sed -i '' -E \
+            -e 's/(DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*)[^;]*;/\1"";/g' \
+            -e 's/(DevelopmentTeam[[:space:]]*=[[:space:]]*)[^;]*;/\1"";/g' \
+            KartPOV.xcodeproj/project.pbxproj
 
           xcodebuild -project KartPOV.xcodeproj \
             -scheme KartPOV \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath DerivedData \
+            DEVELOPMENT_TEAM="" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -153,7 +178,7 @@ jobs:
           mkdir -p build
           : > build/errors.txt
 
-          for f in build/blender.log build/import.log build/smoke.log build/godot.log build/xcode.log; do
+          for f in build/blender_install.log build/blender.log build/import.log build/smoke.log build/godot.log build/xcode.log; do
             if [ -f "$f" ]; then
               echo "=== $f ===" >> build/errors.txt
               grep -iE "error|traceback|failed|exception|unable to read|reason:" "$f" | tail -n 40 >> build/errors.txt || true
@@ -169,7 +194,7 @@ jobs:
 
       - name: Upload Errors Report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Build-Errors-Summary
           path: build/errors.txt
@@ -177,7 +202,7 @@ jobs:
 
       - name: Upload Unsigned IPA Artifact
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KartPOV-Unsigned-IPA
           path: build/iOS/KartPOV_Unsigned.ipa
@@ -185,7 +210,7 @@ jobs:
 
       - name: Create Pre-release & Upload IPA
         if: success()
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: KartPOV v1.0.${{ github.run_number }}
