@@ -41,7 +41,8 @@ func _ready() -> void:
 	_track = TrackBuilderScript.new()
 	_track.name = "IndoorTrack"
 	add_child(_track)
-	_track.build_track(_lap_timer)
+	if _track.has_method("build_track"):
+		_track.call("build_track", _lap_timer)
 	_waypoints = _collect_waypoints()
 
 	# 3. Запечённые отражения зала (ставится ДО картов, чтобы они не отражали сами себя)
@@ -61,14 +62,14 @@ func _ready() -> void:
 	# 4. Карт игрока (старт прямо перед воротами Старт/Финиш, взгляд в -Z)
 	_kart = KartControllerScript.new()
 	_kart.name = "PlayerKart"
-	_kart.lap_timer = _lap_timer
+	_kart.set("lap_timer", _lap_timer)
 	_kart.position = PLAYER_START_POS
 	add_child(_kart)
 
 	# 5. Единственная POV-камера (на уровне шлема, согласована с base_fov = 74°)
 	_cam = POVCameraScript.new()
 	_cam.name = "POVCamera"
-	_cam.kart = _kart
+	_cam.set("kart", _kart)
 	_cam.position = Vector3(0.0, 0.88, 0.22)
 	_cam.rotation = Vector3(deg_to_rad(-16.5), 0.0, 0.0)
 	_cam.current = true
@@ -80,14 +81,14 @@ func _ready() -> void:
 	# 7. Тёплый процедурный звук 4-тактного карта + эхо зала + визг резины
 	_audio = EngineAudioScript.new()
 	_audio.name = "EngineAudio"
-	_audio.kart = _kart
+	_audio.set("kart", _kart)
 	add_child(_audio)
 
 	# 8. Полупрозрачный HUD + настройки + перетаскивание кнопок
 	_hud = HUDControlsScript.new()
 	_hud.name = "HUD"
-	_hud.kart = _kart
-	_hud.lap_timer = _lap_timer
+	_hud.set("kart", _kart)
+	_hud.set("lap_timer", _lap_timer)
 	add_child(_hud)
 
 	if _hud.has_signal("restart_requested") and not _hud.is_connected("restart_requested", _on_restart_requested):
@@ -102,7 +103,7 @@ func _ready() -> void:
 func _collect_waypoints() -> PackedVector3Array:
 	if _track != null and _track.has_method("get_centerline_points"):
 		var raw: Variant = _track.call("get_centerline_points")
-		if raw is PackedVector3Array and (raw as PackedVector3Array).size() >= 4:
+		if typeof(raw) == TYPE_PACKED_VECTOR3_ARRAY and (raw as PackedVector3Array).size() >= 4:
 			return raw as PackedVector3Array
 	var pts := PackedVector3Array()
 	var count: int = 36
@@ -131,14 +132,14 @@ func _setup_ai_karts() -> void:
 		if ai.has_method("set_waypoints"):
 			ai.call("set_waypoints", _waypoints, 0)
 		if ai.has_method("reset_to_grid"):
-			ai.call("reset_to_grid", xform, 0)
+			ai.call("reset_to_grid", xform, -1)
 
 		_ai_karts.append(ai)
 		_ai_grid_transforms.append(xform)
 
 
 func _on_pause_toggled(paused: bool) -> void:
-	if _lap_timer != null and _lap_timer.has_method("set_paused"):
+	if is_instance_valid(_lap_timer) and _lap_timer.has_method("set_paused"):
 		_lap_timer.call("set_paused", paused)
 	for ai in _ai_karts:
 		if is_instance_valid(ai):
@@ -146,18 +147,19 @@ func _on_pause_toggled(paused: bool) -> void:
 
 
 func _on_restart_requested() -> void:
-	if _kart != null:
+	if is_instance_valid(_kart):
 		if _kart.has_method("reset_to_start"):
 			_kart.call("reset_to_start")
 		_kart.global_position = PLAYER_START_POS
-	if _cam != null and _cam.has_method("reset_camera"):
+		_kart.set("controls_paused", false)
+	if is_instance_valid(_cam) and _cam.has_method("reset_camera"):
 		_cam.call("reset_camera")
 	for i in range(_ai_karts.size()):
 		var ai: CharacterBody3D = _ai_karts[i]
 		if is_instance_valid(ai) and ai.has_method("reset_to_grid"):
-			ai.call("reset_to_grid", _ai_grid_transforms[i], 0)
+			ai.call("reset_to_grid", _ai_grid_transforms[i], -1)
 			ai.set("controls_paused", false)
-	if _lap_timer != null:
+	if is_instance_valid(_lap_timer):
 		if _lap_timer.has_method("reset_session"):
 			_lap_timer.call("reset_session")
 		if _lap_timer.has_method("start_race"):
