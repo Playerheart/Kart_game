@@ -22,8 +22,9 @@ const WHEEL_OFFSET_FROM_KP: float = 0.068
 @export var kart_restitution: float = 0.50
 @export var collision_yaw_kick: float = 0.48
 @export var body_tint: Color = Color(0.14, 0.46, 0.92, 1.0)
-@export var model_path: String = "res://models/opponent_kart.glb"
+@export var model_path: String = "res://models/opponent_kart_blue.glb"
 @export var fallback_model_path: String = "res://models/kart_chassis.glb"
+@export var overtake_lateral_offset: float = 0.95
 
 var waypoints: PackedVector3Array = PackedVector3Array()
 var grid_transform: Transform3D = Transform3D.IDENTITY
@@ -154,7 +155,7 @@ func _build_under_shadow() -> void:
 	add_child(sh)
 
 
-func _load_glb_tinted(path: String, tint: Color) -> Node3D:
+func _load_glb_tinted(path: String, tint: Color, apply_tint: bool = true) -> Node3D:
 	if not ResourceLoader.exists(path):
 		return null
 	var packed: Resource = load(path)
@@ -177,7 +178,7 @@ func _load_glb_tinted(path: String, tint: Color) -> Node3D:
 						var mat := (orig as StandardMaterial3D).duplicate() as StandardMaterial3D
 						mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 						var mname: String = orig.resource_name.to_lower()
-						if mname.contains("kartred"):
+						if apply_tint and (mname.contains("kartred") or mname.contains("chassisred") or mname.contains("opplivery")):
 							mat.albedo_color = tint
 							mat.clearcoat_enabled = true
 							mat.clearcoat = 0.85
@@ -191,9 +192,9 @@ func _load_glb_tinted(path: String, tint: Color) -> Node3D:
 
 
 func _build_visual_kart() -> void:
-	var body: Node3D = _load_glb_tinted(model_path, body_tint)
+	var body: Node3D = _load_glb_tinted(model_path, body_tint, false)
 	if body == null:
-		body = _load_glb_tinted(fallback_model_path, body_tint)
+		body = _load_glb_tinted(fallback_model_path, body_tint, true)
 	if body != null:
 		add_child(body)
 
@@ -205,7 +206,7 @@ func _build_visual_kart() -> void:
 	_front_pivot_l.add_child(hub_l)
 	_front_spin_l = Node3D.new()
 	hub_l.add_child(_front_spin_l)
-	var wf_l: Node3D = _load_glb_tinted("res://models/kart_wheel.glb", body_tint)
+	var wf_l: Node3D = _load_glb_tinted("res://models/kart_wheel.glb", body_tint, false)
 	if wf_l != null:
 		_front_spin_l.add_child(wf_l)
 
@@ -217,21 +218,21 @@ func _build_visual_kart() -> void:
 	_front_pivot_r.add_child(hub_r)
 	_front_spin_r = Node3D.new()
 	hub_r.add_child(_front_spin_r)
-	var wf_r: Node3D = _load_glb_tinted("res://models/kart_wheel.glb", body_tint)
+	var wf_r: Node3D = _load_glb_tinted("res://models/kart_wheel.glb", body_tint, false)
 	if wf_r != null:
 		_front_spin_r.add_child(wf_r)
 
 	_rear_spin_l = Node3D.new()
 	_rear_spin_l.position = REAR_WHEEL_POS_L
 	add_child(_rear_spin_l)
-	var wr_l: Node3D = _load_glb_tinted("res://models/kart_rear_wheel.glb", body_tint)
+	var wr_l: Node3D = _load_glb_tinted("res://models/kart_rear_wheel.glb", body_tint, false)
 	if wr_l != null:
 		_rear_spin_l.add_child(wr_l)
 
 	_rear_spin_r = Node3D.new()
 	_rear_spin_r.position = REAR_WHEEL_POS_R
 	add_child(_rear_spin_r)
-	var wr_r: Node3D = _load_glb_tinted("res://models/kart_rear_wheel.glb", body_tint)
+	var wr_r: Node3D = _load_glb_tinted("res://models/kart_rear_wheel.glb", body_tint, false)
 	if wr_r != null:
 		_rear_spin_r.add_child(wr_r)
 
@@ -292,18 +293,27 @@ func _pick_lookahead_target(fwd_dir: Vector3) -> Vector3:
 		target = waypoints[idx]
 		steps += 1
 
-	# Небольшое боковое смещение при обгоне игрока впереди
+	# Мягкое боковое смещение при обгоне игрока впереди
 	var player: Node3D = get_tree().get_first_node_in_group("player_kart") as Node3D
 	if player != null and is_instance_valid(player):
 		var to_player: Vector3 = player.global_position - global_position
 		to_player.y = 0.0
 		var dist_p: float = to_player.length()
-		if dist_p > 0.5 and dist_p < 5.5 and to_player.normalized().dot(fwd_dir) > 0.82:
+		if dist_p > 0.8 and dist_p < 5.0 and to_player.normalized().dot(fwd_dir) > 0.86:
 			var right_dir: Vector3 = global_transform.basis.x
-			var side_offset: float = -1.35 if to_player.dot(right_dir) >= 0.0 else 1.35
+			var side_offset: float = -overtake_lateral_offset if to_player.dot(right_dir) >= 0.0 else overtake_lateral_offset
 			target += right_dir * side_offset
 
 	return target
+
+
+func _extract_safe_mass(node: Node, fallback: float) -> float:
+	var val: Variant = node.get("total_mass_kg")
+	if typeof(val) == TYPE_FLOAT or typeof(val) == TYPE_INT:
+		var f: float = float(val)
+		if is_finite(f):
+			return maxf(60.0, f)
+	return maxf(60.0, fallback)
 
 
 func _physics_process(delta: float) -> void:
@@ -409,6 +419,7 @@ func _resolve_collisions(pre_vel: Vector3) -> void:
 	var hit_pos_best: Vector3 = global_position
 	var hit_wall: bool = false
 	var seen_ids: Array[int] = []
+	var self_mass: float = maxf(60.0, total_mass_kg)
 
 	for i in range(count):
 		var col: KinematicCollision3D = get_slide_collision(i)
@@ -435,21 +446,18 @@ func _resolve_collisions(pre_vel: Vector3) -> void:
 
 		if is_kart:
 			var other: Node = collider_obj as Node
-			var other_mass: float = total_mass_kg
-			var om_v: Variant = other.get("total_mass_kg")
-			if om_v != null and is_finite(float(om_v)):
-				other_mass = maxf(60.0, float(om_v))
+			var other_mass: float = _extract_safe_mass(other, self_mass)
 			var other_vel := Vector3.ZERO
 			var ov_v: Variant = other.get("velocity")
-			if ov_v is Vector3 and (ov_v as Vector3).is_finite():
+			if typeof(ov_v) == TYPE_VECTOR3 and (ov_v as Vector3).is_finite():
 				var ov: Vector3 = ov_v
 				other_vel = Vector3(ov.x, 0.0, ov.z)
 			var v_rel: Vector3 = cur_vel - other_vel
 			var v_rel_n: float = v_rel.dot(n)
 			if v_rel_n < -0.25:
-				var inv_sum: float = (1.0 / maxf(60.0, total_mass_kg)) + (1.0 / other_mass)
+				var inv_sum: float = (1.0 / self_mass) + (1.0 / other_mass)
 				var j_imp: float = -(1.0 + kart_restitution) * v_rel_n / inv_sum
-				var dv_self: Vector3 = n * (j_imp / maxf(60.0, total_mass_kg))
+				var dv_self: Vector3 = n * (j_imp / self_mass)
 				cur_vel += dv_self - (v_rel - n * v_rel_n) * 0.14
 				if other.has_method("apply_collision_impulse"):
 					other.call("apply_collision_impulse", -n * j_imp, hit_pos)
