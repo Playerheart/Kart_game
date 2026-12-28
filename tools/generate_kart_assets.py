@@ -5,7 +5,7 @@ Compatible with Blender 3.6, 4.x, and 5.x (incl. Blender 5.3.1).
 Examples:
     blender --background --factory-startup --python-exit-code 1 --python tools/generate_kart_assets.py
     blender --background --factory-startup --python-exit-code 1 --python tools/generate_kart_assets.py -- --only driver opponent
-    blender --background --factory-startup --python tools/generate_kart_assets.py -- --list
+    blender --background --factory-startup --python-exit-code 1 --python tools/generate_kart_assets.py -- --list
 """
 
 import argparse
@@ -26,18 +26,25 @@ from kart_assets.build_cockpit import (
     build_tie_rod,
 )
 from kart_assets.build_driver import (
-    build_driver_foot,
-    build_driver_limbs_and_torso,
-    build_racing_glove,
+    build_driver_calf,
+    build_driver_forearm,
+    build_driver_glove,
+    build_driver_helmet,
+    build_driver_shoe,
+    build_driver_thigh,
+    build_driver_torso,
+    build_driver_upper_arm,
 )
 from kart_assets.build_kart import (
     build_kart_chassis,
     build_kart_wheel_generic,
 )
 from kart_assets.build_opponents_props import (
+    build_barrier_barrel,
     build_opponent_kart,
     build_tire_barrier,
-    build_track_barrel,
+    build_tire_stack,
+    build_track_cone,
 )
 from kart_assets.scene_utils import OUT_DIR, cleanup_temp_files
 
@@ -55,34 +62,60 @@ def _build_tasks():
             "kart_wheel",
             "wheels",
             ("kart_wheel.glb",),
-            lambda: build_kart_wheel_generic("kart_wheel.glb", "KartFrontWheel", 0.135, 0.067, is_rear=False),
+            lambda: build_kart_wheel_generic("kart_wheel.glb", "KartFrontWheel", 0.135, 0.068, is_rear=False),
         ),
         (
             "kart_rear_wheel",
             "wheels",
             ("kart_rear_wheel.glb",),
-            lambda: build_kart_wheel_generic("kart_rear_wheel.glb", "KartRearWheel", 0.145, 0.096, is_rear=True),
+            lambda: build_kart_wheel_generic("kart_rear_wheel.glb", "KartRearWheel", 0.145, 0.105, is_rear=True),
         ),
         ("kart_chassis", "chassis", ("kart_chassis.glb",), build_kart_chassis),
-        ("racing_glove_left", "driver", ("racing_glove_left.glb",), lambda: build_racing_glove(-1.0, "racing_glove_left.glb")),
-        ("racing_glove_right", "driver", ("racing_glove_right.glb",), lambda: build_racing_glove(1.0, "racing_glove_right.glb")),
         (
-            "driver_limbs_and_torso",
+            "driver_glove_l",
             "driver",
-            (
-                "driver_upper_arm.glb",
-                "driver_forearm.glb",
-                "driver_thigh.glb",
-                "driver_shin.glb",
-                "driver_torso.glb",
-            ),
-            build_driver_limbs_and_torso,
+            ("driver_glove_l.glb",),
+            lambda: build_driver_glove(-1.0, "driver_glove_l.glb"),
         ),
-        ("driver_foot_left", "driver", ("driver_foot_left.glb",), lambda: build_driver_foot(-1.0, "driver_foot_left.glb")),
-        ("driver_foot_right", "driver", ("driver_foot_right.glb",), lambda: build_driver_foot(1.0, "driver_foot_right.glb")),
-        ("opponent_kart", "opponent", ("opponent_kart.glb",), build_opponent_kart),
-        ("tire_barrier", "props", ("tire_barrier.glb",), build_tire_barrier),
-        ("track_barrel", "props", ("track_barrel.glb",), build_track_barrel),
+        (
+            "driver_glove_r",
+            "driver",
+            ("driver_glove_r.glb",),
+            lambda: build_driver_glove(1.0, "driver_glove_r.glb"),
+        ),
+        ("driver_torso", "driver", ("driver_torso.glb",), build_driver_torso),
+        ("driver_upper_arm", "driver", ("driver_upper_arm.glb",), build_driver_upper_arm),
+        ("driver_forearm", "driver", ("driver_forearm.glb",), build_driver_forearm),
+        ("driver_thigh", "driver", ("driver_thigh.glb",), build_driver_thigh),
+        ("driver_calf", "driver", ("driver_calf.glb",), build_driver_calf),
+        (
+            "driver_shoe_l",
+            "driver",
+            ("driver_shoe_l.glb",),
+            lambda: build_driver_shoe(-1.0, "driver_shoe_l.glb"),
+        ),
+        (
+            "driver_shoe_r",
+            "driver",
+            ("driver_shoe_r.glb",),
+            lambda: build_driver_shoe(1.0, "driver_shoe_r.glb"),
+        ),
+        (
+            "driver_helmet",
+            "driver",
+            ("driver_helmet.glb",),
+            lambda: build_driver_helmet(filename="driver_helmet.glb"),
+        ),
+        (
+            "opponent_kart_blue",
+            "opponent",
+            ("opponent_kart_blue.glb",),
+            lambda: build_opponent_kart(filename="opponent_kart_blue.glb"),
+        ),
+        ("tire_barrier", "props", ("tire_barrier.glb",), lambda: build_tire_barrier("tire_barrier.glb")),
+        ("tire_stack", "props", ("tire_stack.glb",), lambda: build_tire_stack("tire_stack.glb", count=3)),
+        ("barrier_barrel", "props", ("barrier_barrel.glb",), lambda: build_barrier_barrel("barrier_barrel.glb")),
+        ("track_cone", "props", ("track_cone.glb",), lambda: build_track_cone("track_cone.glb")),
     ]
 
 
