@@ -1,12 +1,12 @@
 extends Node3D
 
-const TrackBuilderScript := preload("res://scripts/track_builder.gd")
-const KartControllerScript := preload("res://scripts/kart_controller.gd")
-const AIKartControllerScript := preload("res://scripts/ai_kart_controller.gd")
-const POVCameraScript := preload("res://scripts/pov_camera.gd")
-const EngineAudioScript := preload("res://scripts/engine_audio.gd")
-const LapTimerScript := preload("res://scripts/lap_timer.gd")
-const HUDControlsScript := preload("res://scripts/hud_controls.gd")
+const TrackBuilderScript: GDScript = preload("res://scripts/track_builder.gd")
+const KartControllerScript: GDScript = preload("res://scripts/kart_controller.gd")
+const AIKartControllerScript: GDScript = preload("res://scripts/ai_kart_controller.gd")
+const POVCameraScript: GDScript = preload("res://scripts/pov_camera.gd")
+const EngineAudioScript: GDScript = preload("res://scripts/engine_audio.gd")
+const LapTimerScript: GDScript = preload("res://scripts/lap_timer.gd")
+const HUDControlsScript: GDScript = preload("res://scripts/hud_controls.gd")
 
 const PLAYER_START_POS := Vector3(0.0, 0.06, 20.0)
 
@@ -33,8 +33,8 @@ func _ready() -> void:
 	# 1. Таймер кругов
 	_lap_timer = LapTimerScript.new()
 	_lap_timer.name = "LapTimer"
-	_lap_timer.total_checkpoints = 3
-	_lap_timer.total_laps = 5
+	_lap_timer.set("total_checkpoints", 3)
+	_lap_timer.set("total_laps", 5)
 	add_child(_lap_timer)
 
 	# 2. Замкнутая крытая трасса с PBR-материалами, рельефом и контактными тенями
@@ -170,7 +170,7 @@ func _build_hall_hdr_sky() -> Sky:
 	# Процедурная HDR-панорама крытого картинг-холла с яркими потолочными LED-лентами
 	var w := 256
 	var h := 128
-	var img := Image.create(w, h, false, Image.FORMAT_RGBAF)
+	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBAF)
 	for y in range(h):
 		var v: float = float(y) / float(h - 1)
 		for x in range(w):
