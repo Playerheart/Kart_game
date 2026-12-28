@@ -1,6 +1,7 @@
 """
 High-detail cockpit asset builders for Indoor Karting POV (.glb assets):
-steering wheel with recessed MyChron-style telemetry display, steering column,
+ergonomic racing steering wheel with recessed bright-cyan MyChron-style telemetry display,
+multi-color RPM shift-light array, anodized red motorsport hub accents, steering column,
 hex tie rod, gusseted steering knuckles, and racing pedals.
 Compatible with Blender 3.6, 4.x, and 5.x (incl. Blender 5.3.1).
 """
@@ -76,16 +77,13 @@ def _append_closed_torus_arc(
 
     vert_rings = []
     v_coords = []
-    total_len = arc_lengths[-1]
-    prev_len = arc_lengths[start_idx]
-    accum = prev_len
+    accum = arc_lengths[start_idx]
 
     for s in range(steps + 1):
         idx = (start_idx + s) % major_segs
         if s > 0:
             prev_idx = (idx - 1) % major_segs
-            delta = (centers[idx] - centers[prev_idx]).length
-            accum += delta
+            accum += (centers[idx] - centers[prev_idx]).length
         vert_rings.append([bm.verts.new(p) for p in rings[idx]])
         v_coords.append(accum * uv_v_per_meter)
 
@@ -119,8 +117,6 @@ def _append_closed_torus_arc(
         f = bm.faces.new((c_end, r_end[j], r_end[nj]))
         for lp in f.loops:
             lp[uv_layer].uv = (0.5, v_coords[-1] % 1.0)
-
-    _ = total_len
 
 
 def _add_rim_seam_collar(bm, ring_pts, center_pt, tangent_vec, half_width=0.0024, radial_scale=1.045):
@@ -165,26 +161,27 @@ def build_steering_wheel():
     tex_grip = make_leather_pbr_textures(
         "TexWheelGrip",
         size=256,
-        base_rgb=(0.046, 0.049, 0.056),
-        rough_base=0.68,
+        base_rgb=(0.044, 0.047, 0.054),
+        rough_base=0.66,
         perforated=True,
     )
     tex_stripe = make_leather_pbr_textures(
         "TexWheelYellow",
         size=256,
-        base_rgb=(0.95, 0.76, 0.08),
-        rough_base=0.46,
+        base_rgb=(0.98, 0.80, 0.06),
+        rough_base=0.44,
         perforated=False,
     )
     tex_carbon = make_carbon_pbr_textures("TexCarbonDash", size=256)
     tex_rubber = make_plastic_grain_pbr_textures(
         "TexDashRubber",
         size=256,
-        base_rgb=(0.050, 0.054, 0.062),
-        rough_base=0.78,
+        base_rgb=(0.048, 0.052, 0.060),
+        rough_base=0.76,
         grain_amp=0.020,
         normal_strength=1.5,
     )
+    # Use speed_str="00" if you want a static starting-grid texture; Godot can swap it dynamically.
     tex_dash = make_dash_screen_textures(
         "TexDashScreen",
         width=512,
@@ -198,80 +195,85 @@ def build_steering_wheel():
 
     mat_grip = make_mat(
         "WheelGrip",
-        (0.046, 0.049, 0.056),
+        (0.044, 0.047, 0.054),
         metallic=0.0,
-        roughness=0.68,
+        roughness=0.66,
         image=tex_grip["albedo"],
         normal_image=tex_grip["normal"],
-        normal_strength=1.15,
+        normal_strength=1.18,
         orm_image=tex_grip["orm"],
     )
     mat_stripe = make_mat(
         "WheelYellow",
-        (0.95, 0.76, 0.08),
+        (0.98, 0.80, 0.06),
         metallic=0.0,
-        roughness=0.46,
+        roughness=0.44,
+        coat=0.14,
+        coat_roughness=0.28,
         image=tex_stripe["albedo"],
         normal_image=tex_stripe["normal"],
-        normal_strength=0.65,
+        normal_strength=0.62,
         orm_image=tex_stripe["orm"],
     )
-    mat_hub = _make_pbr_metal_mat("WheelHubDark", (0.12, 0.13, 0.15), metallic=0.86, rough_base=0.30)
-    mat_alu = _make_pbr_metal_mat("WheelAlu", (0.78, 0.81, 0.85), metallic=0.95, rough_base=0.20, radial=True)
-    mat_red = make_mat("BtnRed", (0.86, 0.12, 0.12), metallic=0.14, roughness=0.30, coat=0.55, coat_roughness=0.10)
-    mat_blue = make_mat("BtnBlue", (0.10, 0.44, 0.88), metallic=0.14, roughness=0.30, coat=0.55, coat_roughness=0.10)
+    mat_hub = _make_pbr_metal_mat("WheelHubDark", (0.10, 0.11, 0.13), metallic=0.88, rough_base=0.28)
+    mat_alu = _make_pbr_metal_mat("WheelAlu", (0.82, 0.85, 0.89), metallic=0.95, rough_base=0.18, radial=True)
+    mat_red_anod = _make_pbr_metal_mat("WheelRedAnod", (0.82, 0.10, 0.11), metallic=0.72, rough_base=0.24)
+    mat_red = make_mat("BtnRed", (0.88, 0.11, 0.11), metallic=0.14, roughness=0.28, coat=0.62, coat_roughness=0.08)
+    mat_blue = make_mat("BtnBlue", (0.10, 0.46, 0.92), metallic=0.14, roughness=0.28, coat=0.62, coat_roughness=0.08)
     mat_dash = make_mat(
         "DashBody",
-        (0.08, 0.09, 0.11),
-        metallic=0.18,
-        roughness=0.28,
-        coat=0.72,
-        coat_roughness=0.10,
+        (0.075, 0.084, 0.102),
+        metallic=0.20,
+        roughness=0.26,
+        coat=0.78,
+        coat_roughness=0.09,
         image=tex_carbon["albedo"],
         normal_image=tex_carbon["normal"],
-        normal_strength=1.0,
+        normal_strength=1.05,
         orm_image=tex_carbon["orm"],
     )
     mat_rubber = make_mat(
         "DashRubber",
-        (0.050, 0.054, 0.062),
+        (0.048, 0.052, 0.060),
         metallic=0.0,
-        roughness=0.78,
+        roughness=0.76,
         image=tex_rubber["albedo"],
         normal_image=tex_rubber["normal"],
-        normal_strength=1.1,
+        normal_strength=1.15,
         orm_image=tex_rubber["orm"],
     )
     mat_screen = make_mat(
         "DashScreen",
-        (0.04, 0.06, 0.08),
+        (0.06, 0.14, 0.18),
         metallic=0.0,
-        roughness=0.10,
-        coat=0.95,
-        coat_roughness=0.04,
-        emission_strength=1.65,
+        roughness=0.08,
+        coat=0.98,
+        coat_roughness=0.03,
+        emission_strength=2.25,
         image=tex_dash["albedo"],
         emission_image=tex_dash["emission"],
         image_extension="EXTEND",
         emission_extension="EXTEND",
         backface_culling=True,
     )
-    mat_shift_led = make_mat(
-        "DashShiftLed",
-        (0.95, 0.24, 0.08),
-        metallic=0.0,
-        roughness=0.14,
-        coat=0.90,
-        coat_roughness=0.06,
-        emission=(1.0, 0.30, 0.08),
-        emission_strength=2.2,
+    mat_led_g = make_mat(
+        "DashLedGreen", (0.12, 0.95, 0.30), metallic=0.0, roughness=0.12, coat=0.92, coat_roughness=0.05,
+        emission=(0.14, 1.0, 0.34), emission_strength=2.6,
+    )
+    mat_led_y = make_mat(
+        "DashLedAmber", (0.98, 0.78, 0.08), metallic=0.0, roughness=0.12, coat=0.92, coat_roughness=0.05,
+        emission=(1.0, 0.80, 0.08), emission_strength=2.6,
+    )
+    mat_led_r = make_mat(
+        "DashShiftLed", (0.96, 0.18, 0.08), metallic=0.0, roughness=0.12, coat=0.92, coat_roughness=0.05,
+        emission=(1.0, 0.20, 0.08), emission_strength=2.8,
     )
 
     major_segs = 120
     minor_segs = 28
     rx = 0.165
     rz = 0.156
-    tube_r = 0.0178
+    tube_r = 0.0196
 
     def rim_point(theta):
         x = rx * math.cos(theta)
@@ -286,8 +288,8 @@ def build_steering_wheel():
     def tube_radius_at(theta):
         c = math.cos(theta)
         deg = math.degrees(theta % (2.0 * math.pi))
-        bolster = 0.0034 * (c ** 4)
-        thumb = 0.0030 * (
+        bolster = 0.0038 * (c ** 4)
+        thumb = 0.0034 * (
             math.exp(-((deg - 28.0) / 8.0) ** 2)
             + math.exp(-((deg - 152.0) / 8.0) ** 2)
         )
@@ -313,8 +315,7 @@ def build_steering_wheel():
         ring = []
         for j in range(minor_segs):
             phi = 2.0 * math.pi * j / minor_segs
-            # Subtle inner-back palm contour ridge for racing grip realism
-            grip_flat = 1.0 - 0.05 * max(0.0, math.sin(phi))
+            grip_flat = 1.0 - 0.055 * max(0.0, math.sin(phi))
             pt = (
                 c
                 + binorm * (math.cos(phi) * r * 0.94 * grip_flat)
@@ -325,13 +326,12 @@ def build_steering_wheel():
 
     def is_marker_seg(i):
         deg = math.degrees((2.0 * math.pi * i / major_segs) % (2.0 * math.pi))
-        return (84.0 <= deg <= 96.0) or (26.0 <= deg <= 32.0) or (148.0 <= deg <= 154.0)
+        return (84.0 <= deg <= 96.0) or (26.0 <= deg <= 34.0) or (146.0 <= deg <= 154.0)
 
     bm_rim = bmesh.new()
     bm_yel = bmesh.new()
     bm_rub = bmesh.new()
 
-    # Group contiguous arc runs so each slice is watertight and receives continuous toroidal UVs
     flags = [is_marker_seg(i) for i in range(major_segs)]
     start = 0
     while start < major_segs:
@@ -352,7 +352,6 @@ def build_steering_wheel():
             uv_u_tiles=2.0,
             uv_v_per_meter=16.8,
         )
-        # Raised rubberized seam collars where yellow leather bands meet perforated grip
         if cur_flag:
             for boundary_idx in (start, end % major_segs):
                 _add_rim_seam_collar(
@@ -360,16 +359,15 @@ def build_steering_wheel():
                     rings_rim[boundary_idx],
                     centers[boundary_idx],
                     tangents[boundary_idx],
-                    half_width=0.0022,
-                    radial_scale=1.045,
+                    half_width=0.0024,
+                    radial_scale=1.048,
                 )
         start = end
 
-    # Sculpted anodized CNC spokes & center hub
     bm_hub = bmesh.new()
     bm_alu = bmesh.new()
+    bm_red_anod = bmesh.new()
 
-    # Central horizontal hub mounting plate
     add_extruded_polygon(
         bm_hub,
         [
@@ -387,9 +385,17 @@ def build_steering_wheel():
         bevel_segs=2,
     )
 
-    # Left & right split motorsport spokes with weight-relief slots
+    for hx, hz, hr in (
+        (-0.024, -0.088, 0.0072),
+        (0.000, -0.098, 0.0078),
+        (0.024, -0.088, 0.0072),
+        (-0.014, -0.068, 0.0056),
+        (0.014, -0.068, 0.0056),
+    ):
+        add_tube_between(bm_alu, Vector((hx, 0.003, hz)), Vector((hx, 0.005, hz)), hr, hr, 18)
+        add_tube_between(bm_hub, Vector((hx, 0.0015, hz)), Vector((hx, 0.004, hz)), hr * 0.64, hr * 0.64, 16)
+
     for sx in (-1.0, 1.0):
-        # Upper rail
         add_extruded_polygon(
             bm_hub,
             [
@@ -404,7 +410,6 @@ def build_steering_wheel():
             bevel_width=0.0014,
             bevel_segs=2,
         )
-        # Lower rail
         add_extruded_polygon(
             bm_hub,
             [
@@ -419,10 +424,8 @@ def build_steering_wheel():
             bevel_width=0.0014,
             bevel_segs=2,
         )
-        # Outer rim flare gusset and inner button bridge
         add_rounded_box(bm_hub, Vector((sx * 0.146, 0.008, -0.020)), (0.022, 0.009, 0.032), 0.002, 2)
         add_rounded_box(bm_hub, Vector((sx * 0.072, 0.008, -0.022)), (0.026, 0.009, 0.034), 0.002, 2)
-        # Lower angled spokes embedding cleanly inside the flat-bottom rim (z ~ -0.120)
         add_extruded_polygon(
             bm_hub,
             [
@@ -437,67 +440,68 @@ def build_steering_wheel():
             bevel_width=0.0014,
             bevel_segs=2,
         )
-        # Machined brushed aluminum trim strips recessed along the front of the lower spokes
         add_rounded_box(
             bm_alu,
             Vector((sx * 0.038, 0.0032, -0.082)),
-            (0.008, 0.0024, 0.052),
+            (0.0085, 0.0024, 0.054),
             0.0008,
             1,
             Matrix.Rotation(math.radians(-sx * 8.5), 4, "Y"),
         )
+        add_rounded_box(
+            bm_red_anod,
+            Vector((sx * 0.104, 0.0034, -0.020)),
+            (0.028, 0.0024, 0.005),
+            0.0008,
+            1,
+        )
 
-    # Cross brace connecting lower spokes
-    add_rounded_box(bm_hub, Vector((0.0, 0.008, -0.074)), (0.084, 0.008, 0.020), 0.002, 2)
-    # Rear splined hub boss & quick-release flange
+    add_rounded_box(bm_hub, Vector((0.0, 0.008, -0.074)), (0.084, 0.008, 0.022), 0.002, 2)
+    add_rounded_box(bm_hub, Vector((0.0, 0.008, -0.098)), (0.068, 0.008, 0.024), 0.002, 2)
     add_tube_between(bm_hub, Vector((0.0, -0.002, -0.022)), Vector((0.0, 0.048, -0.022)), 0.042, 0.036, 36)
-    add_tube_between(bm_alu, Vector((0.0, 0.046, -0.022)), Vector((0.0, 0.056, -0.022)), 0.039, 0.037, 36)
-    add_tube_between(bm_hub, Vector((0.0, 0.055, -0.022)), Vector((0.0, 0.068, -0.022)), 0.031, 0.028, 28)
+    add_tube_between(bm_red_anod, Vector((0.0, 0.044, -0.022)), Vector((0.0, 0.055, -0.022)), 0.0405, 0.0385, 36)
+    add_tube_between(bm_alu, Vector((0.0, 0.054, -0.022)), Vector((0.0, 0.060, -0.022)), 0.037, 0.035, 36)
+    add_tube_between(bm_hub, Vector((0.0, 0.059, -0.022)), Vector((0.0, 0.070, -0.022)), 0.031, 0.028, 28)
 
-    # Rear CNC bracket supporting the MyChron dash housing (eliminates floating dash)
     add_rounded_box(bm_alu, Vector((0.0, -0.003, 0.010)), (0.056, 0.008, 0.058), 0.002, 2)
     add_rounded_box(bm_hub, Vector((0.0, -0.010, -0.008)), (0.062, 0.010, 0.014), 0.002, 2)
 
-    # Center hub cap, bolt ring, and decorative rivets
     add_tube_between(bm_alu, Vector((0.0, -0.005, -0.022)), Vector((0.0, 0.003, -0.022)), 0.016, 0.015, 24)
-    add_tube_between(bm_hub, Vector((0.0, -0.0065, -0.022)), Vector((0.0, -0.003, -0.022)), 0.008, 0.008, 18)
-    for lx in (-0.020, 0.0, 0.020):
-        add_hex_bolt(bm_alu, Vector((lx, 0.004, -0.074)), Vector((lx, 0.000, -0.074)), 0.0038, segments=6)
+    add_tube_between(bm_red_anod, Vector((0.0, -0.0068, -0.022)), Vector((0.0, -0.003, -0.022)), 0.0085, 0.0085, 18)
+    for lx in (-0.026, 0.0, 0.026):
+        add_hex_bolt(bm_alu, Vector((lx, 0.004, -0.074)), Vector((lx, -0.0005, -0.074)), 0.0036, segments=6)
 
     bm_red = bmesh.new()
     bm_blue = bmesh.new()
 
-    # Hub 6-bolt steering-wheel mounting circle (recessed red anodized washers + silver hex heads)
     for k in range(6):
         a = k * math.pi / 3.0 + math.pi / 6.0
         bx, bz = 0.029 * math.cos(a), -0.022 + 0.029 * math.sin(a)
-        add_tube_between(bm_red, Vector((bx, -0.001, bz)), Vector((bx, 0.004, bz)), 0.0054, 0.0054, 16)
+        add_tube_between(bm_red_anod, Vector((bx, -0.001, bz)), Vector((bx, 0.004, bz)), 0.0054, 0.0054, 16)
         add_hex_bolt(bm_alu, Vector((bx, 0.000, bz)), Vector((bx, -0.0045, bz)), 0.0034, segments=6)
 
-    # Spoke thumb-accessible pit-limiter / radio pushbuttons with raised bezels
     for sx, target_bm in ((-1.0, bm_red), (1.0, bm_blue)):
-        add_tube_between(bm_hub, Vector((sx * 0.072, 0.004, -0.022)), Vector((sx * 0.072, -0.002, -0.022)), 0.0092, 0.0088, 20)
-        add_tube_between(target_bm, Vector((sx * 0.072, 0.001, -0.022)), Vector((sx * 0.072, -0.007, -0.022)), 0.0068, 0.0064, 20)
+        add_tube_between(bm_hub, Vector((sx * 0.072, 0.004, -0.022)), Vector((sx * 0.072, -0.002, -0.022)), 0.0094, 0.0090, 20)
+        add_tube_between(target_bm, Vector((sx * 0.072, 0.001, -0.022)), Vector((sx * 0.072, -0.0072, -0.022)), 0.0068, 0.0064, 20)
 
-    # MyChron-style carbon dash housing widened so buttons & bolts NEVER overlap DashScreen
-    # Screen: x in [-0.052, 0.052], z in [0.012, 0.064] (exact 2:1 aspect for 512x256 texture)
+    # Upgraded MyChron-style carbon dash housing with sealed bezel overlap (0.5 mm) over screen edges.
+    # Screen plate: x in [-0.052, 0.052], z in [0.012, 0.064] (exact 2:1 aspect for 512x256 texture).
     bm_dash = bmesh.new()
     bm_scr = bmesh.new()
-    bm_led = bmesh.new()
+    bm_led_g = bmesh.new()
+    bm_led_y = bmesh.new()
+    bm_led_r = bmesh.new()
 
-    # Main housing body (front face y = -0.032)
-    add_rounded_box(bm_dash, Vector((0.0, -0.020, 0.036)), (0.156, 0.024, 0.086), 0.006, 3)
-    # Recessed bezel frame (front face y = -0.0372 -> 4.2 mm real depth over screen at y = -0.0330)
-    add_rounded_box(bm_dash, Vector((0.0, -0.0342, 0.0685)), (0.154, 0.006, 0.009), 0.002, 2)
-    add_rounded_box(bm_dash, Vector((0.0, -0.0342, 0.0025)), (0.154, 0.006, 0.019), 0.002, 2)
-    add_rounded_box(bm_dash, Vector((-0.065, -0.0342, 0.038)), (0.026, 0.006, 0.056), 0.002, 2)
-    add_rounded_box(bm_dash, Vector((0.065, -0.0342, 0.038)), (0.026, 0.006, 0.056), 0.002, 2)
-    # Anti-glare upper sun hood
-    add_rounded_box(bm_dash, Vector((0.0, -0.0390, 0.0755)), (0.152, 0.016, 0.009), 0.0025, 2)
+    add_rounded_box(bm_dash, Vector((0.0, -0.020, 0.036)), (0.158, 0.025, 0.088), 0.0065, 3)
+    add_rounded_box(bm_dash, Vector((0.0, -0.0346, 0.0690)), (0.156, 0.006, 0.0110), 0.002, 2)
+    add_rounded_box(bm_dash, Vector((0.0, -0.0346, 0.0020)), (0.156, 0.006, 0.0210), 0.002, 2)
+    add_rounded_box(bm_dash, Vector((-0.066, -0.0346, 0.038)), (0.0290, 0.006, 0.056), 0.002, 2)
+    add_rounded_box(bm_dash, Vector((0.066, -0.0346, 0.038)), (0.0290, 0.006, 0.056), 0.002, 2)
+    add_rounded_box(bm_dash, Vector((0.0, -0.0402, 0.0765)), (0.154, 0.018, 0.0095), 0.0025, 2)
 
-    # Side elastomeric bumper guards + bottom connector grommets
     for sx in (-1.0, 1.0):
-        add_rounded_box(bm_rub, Vector((sx * 0.080, -0.020, 0.036)), (0.008, 0.026, 0.066), 0.003, 2)
+        add_rounded_box(bm_rub, Vector((sx * 0.081, -0.020, 0.036)), (0.0085, 0.027, 0.068), 0.003, 2)
+        add_rounded_box(bm_red_anod, Vector((sx * 0.0805, -0.031, 0.022)), (0.0045, 0.006, 0.026), 0.0015, 1)
         add_tube_between(
             bm_rub,
             Vector((sx * 0.032, -0.009, 0.004)),
@@ -507,7 +511,6 @@ def build_steering_wheel():
             14,
         )
 
-    # Twin braided rear sensor cables (RPM/temp + magnetic lap beacon)
     right_cable = [
         Vector((0.032, -0.006, -0.006)),
         Vector((0.044, 0.018, -0.020)),
@@ -522,27 +525,31 @@ def build_steering_wheel():
     ]
     add_swept_tube(bm_rub, right_cable, 0.0032, segments=12, cap=True)
     add_swept_tube(bm_rub, left_cable, 0.0028, segments=12, cap=True)
+    add_tube_between(bm_alu, Vector((0.016, 0.053, -0.038)), Vector((0.011, 0.053, -0.038)), 0.0052, 0.0052, 12)
 
-    # Side bezel buttons strictly outside DashScreen bounds (|x| = 0.065 vs screen edge 0.052)
     for sx in (-1.0, 1.0):
-        # Upper blue button (menu/view)
-        add_tube_between(bm_rub, Vector((sx * 0.065, -0.0368, 0.049)), Vector((sx * 0.065, -0.0390, 0.049)), 0.0066, 0.0064, 18)
-        add_tube_between(bm_blue, Vector((sx * 0.065, -0.0372, 0.049)), Vector((sx * 0.065, -0.0422, 0.049)), 0.0050, 0.0046, 18)
-        # Lower red button (OK/power)
-        add_tube_between(bm_rub, Vector((sx * 0.065, -0.0368, 0.027)), Vector((sx * 0.065, -0.0390, 0.027)), 0.0066, 0.0064, 18)
-        add_tube_between(bm_red, Vector((sx * 0.065, -0.0372, 0.027)), Vector((sx * 0.065, -0.0422, 0.027)), 0.0050, 0.0046, 18)
+        add_tube_between(bm_rub, Vector((sx * 0.066, -0.0372, 0.049)), Vector((sx * 0.066, -0.0394, 0.049)), 0.0068, 0.0066, 18)
+        add_tube_between(bm_blue, Vector((sx * 0.066, -0.0376, 0.049)), Vector((sx * 0.066, -0.0426, 0.049)), 0.0050, 0.0046, 18)
+        add_tube_between(bm_rub, Vector((sx * 0.066, -0.0372, 0.027)), Vector((sx * 0.066, -0.0394, 0.027)), 0.0068, 0.0066, 18)
+        add_tube_between(bm_red, Vector((sx * 0.066, -0.0376, 0.027)), Vector((sx * 0.066, -0.0426, 0.027)), 0.0050, 0.0046, 18)
 
-    # Corner bezel hex fasteners (well clear of both screen and side buttons)
-    for bx in (-0.0715, 0.0715):
-        for bz in (0.0020, 0.0700):
-            add_hex_bolt(bm_alu, Vector((bx, -0.0368, bz)), Vector((bx, -0.0396, bz)), 0.0027, segments=6)
+    for bx in (-0.0725, 0.0725):
+        for bz in (0.0015, 0.0705):
+            add_hex_bolt(bm_alu, Vector((bx, -0.0372, bz)), Vector((bx, -0.0400, bz)), 0.0027, segments=6)
 
-    # Upper bezel shift-light LED array (5 glowing lenses inside dark rubber bezels)
-    for lx in (-0.036, -0.018, 0.0, 0.018, 0.036):
-        add_tube_between(bm_rub, Vector((lx, -0.0368, 0.0685)), Vector((lx, -0.0388, 0.0685)), 0.0034, 0.0032, 14)
-        add_sphere(bm_led, Vector((lx, -0.0386, 0.0685)), 0.0023, (1.0, 0.72, 1.0), u_segs=14, v_segs=10)
+    led_specs = [
+        (-0.036, bm_led_g),
+        (-0.018, bm_led_g),
+        (0.000, bm_led_y),
+        (0.018, bm_led_r),
+        (0.036, bm_led_r),
+    ]
+    for lx, target_bm in led_specs:
+        add_tube_between(bm_rub, Vector((lx, -0.0372, 0.0695)), Vector((lx, -0.0394, 0.0695)), 0.0036, 0.0033, 14)
+        add_sphere(target_bm, Vector((lx, -0.0392, 0.0695)), 0.0025, (1.0, 0.72, 1.0), u_segs=14, v_segs=10)
 
-    # Recessed high-resolution LCD telemetry plate facing -Y (toward driver)
+    add_rounded_box(bm_red_anod, Vector((0.0, -0.0378, 0.003)), (0.048, 0.0016, 0.0032), 0.0006, 1)
+
     add_uv_plate(bm_scr, Vector((0.0, -0.0330, 0.038)), 0.104, 0.052, normal_axis="-Y")
 
     objs = [
@@ -550,12 +557,15 @@ def build_steering_wheel():
         finalize_object("RimStripe", bm_yel, mat_stripe, smooth=True, edge_split_deg=65.0, recalc_normals=True),
         finalize_object("WheelHubDark", bm_hub, mat_hub, smooth=True, edge_split_deg=40.0, auto_uv_scale=5.0),
         finalize_object("WheelAlu", bm_alu, mat_alu, smooth=True, edge_split_deg=36.0, auto_uv_scale=5.0),
+        finalize_object("WheelRedAnod", bm_red_anod, mat_red_anod, smooth=True, edge_split_deg=38.0, auto_uv_scale=5.5),
         finalize_object("BtnRed", bm_red, mat_red, smooth=True, edge_split_deg=45.0, auto_uv_scale=6.0),
         finalize_object("BtnBlue", bm_blue, mat_blue, smooth=True, edge_split_deg=45.0, auto_uv_scale=6.0),
         finalize_object("DashBody", bm_dash, mat_dash, smooth=True, edge_split_deg=40.0, auto_uv_scale=9.0),
         finalize_object("DashRubber", bm_rub, mat_rubber, smooth=True, edge_split_deg=50.0, auto_uv_scale=8.0),
         finalize_object("DashScreen", bm_scr, mat_screen, smooth=False, edge_split_deg=0.0, recalc_normals=False),
-        finalize_object("DashShiftLed", bm_led, mat_shift_led, smooth=True, edge_split_deg=60.0, auto_uv_scale=8.0),
+        finalize_object("DashLedGreen", bm_led_g, mat_led_g, smooth=True, edge_split_deg=60.0, auto_uv_scale=8.0),
+        finalize_object("DashLedAmber", bm_led_y, mat_led_y, smooth=True, edge_split_deg=60.0, auto_uv_scale=8.0),
+        finalize_object("DashShiftLed", bm_led_r, mat_led_r, smooth=True, edge_split_deg=60.0, auto_uv_scale=8.0),
     ]
     joined = join_objects(objs, "SteeringWheel")
     export_selected_glb("steering_wheel.glb", [joined])
@@ -563,18 +573,19 @@ def build_steering_wheel():
 
 def build_steering_column():
     clear_scene()
-    mat_steel = _make_pbr_metal_mat("SteelCol", (0.74, 0.77, 0.82), metallic=0.93, rough_base=0.22)
-    mat_dark = _make_pbr_metal_mat("ColAnodized", (0.14, 0.15, 0.18), metallic=0.78, rough_base=0.34)
+    mat_steel = _make_pbr_metal_mat("SteelCol", (0.76, 0.79, 0.84), metallic=0.93, rough_base=0.20)
+    mat_dark = _make_pbr_metal_mat("ColAnodized", (0.12, 0.13, 0.16), metallic=0.80, rough_base=0.32)
+    mat_red = _make_pbr_metal_mat("ColRedAnod", (0.82, 0.10, 0.11), metallic=0.72, rough_base=0.24)
     mat_brass = _make_pbr_metal_mat("ColBrass", (0.80, 0.64, 0.25), metallic=0.90, rough_base=0.26)
 
     bm_st = bmesh.new()
     bm_dk = bmesh.new()
+    bm_rd = bmesh.new()
     bm_br = bmesh.new()
 
-    # Main chromoly steering shaft
     add_tube_between(bm_st, Vector((0.0, 0.010, 0.0)), Vector((0.0, 0.482, 0.0)), 0.0115, 0.0115, 32)
-    # Upper hub splined receiver collar + flange + radial set bolts
     add_tube_between(bm_dk, Vector((0.0, 0.022, 0.0)), Vector((0.0, 0.095, 0.0)), 0.0175, 0.0165, 28)
+    add_tube_between(bm_rd, Vector((0.0, 0.064, 0.0)), Vector((0.0, 0.088, 0.0)), 0.0198, 0.0192, 28)
     add_tube_between(bm_st, Vector((0.0, 0.020, 0.0)), Vector((0.0, 0.026, 0.0)), 0.0205, 0.0195, 28)
     add_tube_between(bm_st, Vector((0.0, 0.092, 0.0)), Vector((0.0, 0.098, 0.0)), 0.0155, 0.0155, 24)
     add_bolt_ring(bm_st, Vector((0.0, 0.048, 0.0)), 0.0180, 4, 0.0030, 0.0055, axis="Y", phase=0.785)
@@ -584,19 +595,16 @@ def build_steering_column():
         p_out = Vector((math.cos(a) * 0.0222, 0.056, math.sin(a) * 0.0222))
         add_hex_bolt(bm_st, p_in, p_out, 0.0032, segments=6)
 
-    # Mid-column pillow bearing housing with bronze seals & pinch bolts
-    add_tube_between(bm_dk, Vector((0.0, 0.212, 0.0)), Vector((0.0, 0.268, 0.0)), 0.0192, 0.0192, 28)
+    add_tube_between(bm_dk, Vector((0.0, 0.212, 0.0)), Vector((0.0, 0.268, 0.0)), 0.0195, 0.0195, 28)
     add_rounded_box(bm_dk, Vector((0.020, 0.240, 0.0)), (0.014, 0.050, 0.022), 0.002, 2)
     for py in (0.226, 0.254):
         add_hex_bolt(bm_st, Vector((0.025, py, -0.010)), Vector((0.025, py, 0.012)), 0.0036, segments=6)
     add_tube_between(bm_br, Vector((0.0, 0.209, 0.0)), Vector((0.0, 0.214, 0.0)), 0.0158, 0.0158, 24)
     add_tube_between(bm_br, Vector((0.0, 0.266, 0.0)), Vector((0.0, 0.271, 0.0)), 0.0158, 0.0158, 24)
 
-    # Lower bearing seat, circlip collar, and brass end cap
     add_tube_between(bm_st, Vector((0.0, 0.452, 0.0)), Vector((0.0, 0.492, 0.0)), 0.0165, 0.0142, 28)
     add_tube_between(bm_br, Vector((0.0, 0.489, 0.0)), Vector((0.0, 0.495, 0.0)), 0.0138, 0.0122, 24)
 
-    # Sculpted pitman arm with gusset rib & dual tie-rod clevis bolts (preserves ±0.030, 0.455, -0.052..-0.032)
     add_extruded_polygon(
         bm_st,
         [
@@ -625,6 +633,7 @@ def build_steering_column():
     objs = [
         finalize_object("ColSteel", bm_st, mat_steel, smooth=True, edge_split_deg=38.0, auto_uv_scale=4.5),
         finalize_object("ColDark", bm_dk, mat_dark, smooth=True, edge_split_deg=38.0, auto_uv_scale=4.5),
+        finalize_object("ColRedAnod", bm_rd, mat_red, smooth=True, edge_split_deg=38.0, auto_uv_scale=5.0),
         finalize_object("ColBrass", bm_br, mat_brass, smooth=True, edge_split_deg=42.0, auto_uv_scale=5.0),
     ]
     joined = join_objects(objs, "SteeringColumn")
@@ -633,9 +642,9 @@ def build_steering_column():
 
 def build_tie_rod():
     clear_scene()
-    mat_alu = _make_pbr_metal_mat("RodAlu", (0.79, 0.82, 0.86), metallic=0.95, rough_base=0.20)
-    mat_dark = _make_pbr_metal_mat("RodJamNut", (0.16, 0.17, 0.20), metallic=0.80, rough_base=0.32)
-    mat_red = _make_pbr_metal_mat("RodCollar", (0.86, 0.14, 0.14), metallic=0.62, rough_base=0.26)
+    mat_alu = _make_pbr_metal_mat("RodAlu", (0.82, 0.85, 0.89), metallic=0.95, rough_base=0.18)
+    mat_dark = _make_pbr_metal_mat("RodJamNut", (0.14, 0.15, 0.18), metallic=0.82, rough_base=0.30)
+    mat_red = _make_pbr_metal_mat("RodCollar", (0.86, 0.12, 0.12), metallic=0.70, rough_base=0.24)
     mat_brass = _make_pbr_metal_mat("RodBrass", (0.80, 0.64, 0.25), metallic=0.90, rough_base=0.26)
 
     half_l = 0.195
@@ -644,33 +653,29 @@ def build_tie_rod():
     bm_rd = bmesh.new()
     bm_br = bmesh.new()
 
-    # Hexagonal wrench-profile central billet shaft
-    add_tube_between(bm_alu, Vector((0.0, -half_l + 0.032, 0.0)), Vector((0.0, half_l - 0.032, 0.0)), 0.0070, 0.0070, 6)
-    # Central anodized red turnbuckle sleeve with machined grip rings & center hex boss
-    add_tube_between(bm_rd, Vector((0.0, -0.046, 0.0)), Vector((0.0, 0.046, 0.0)), 0.0086, 0.0086, 20)
-    add_tube_between(bm_rd, Vector((0.0, -0.011, 0.0)), Vector((0.0, 0.011, 0.0)), 0.0098, 0.0098, 6)
-    for ry in (-0.045, -0.034, -0.023, 0.023, 0.034, 0.045):
-        add_tube_between(bm_alu, Vector((0.0, ry - 0.0018, 0.0)), Vector((0.0, ry + 0.0018, 0.0)), 0.0092, 0.0092, 20)
+    add_tube_between(bm_alu, Vector((0.0, -half_l + 0.032, 0.0)), Vector((0.0, half_l - 0.032, 0.0)), 0.0072, 0.0072, 6)
+    add_tube_between(bm_rd, Vector((0.0, -0.050, 0.0)), Vector((0.0, 0.050, 0.0)), 0.0090, 0.0090, 20)
+    add_tube_between(bm_rd, Vector((0.0, -0.012, 0.0)), Vector((0.0, 0.012, 0.0)), 0.0102, 0.0102, 6)
+    for ry in (-0.048, -0.036, -0.024, 0.024, 0.036, 0.048):
+        add_tube_between(bm_alu, Vector((0.0, ry - 0.0018, 0.0)), Vector((0.0, ry + 0.0018, 0.0)), 0.0095, 0.0095, 20)
 
     for s in (-1.0, 1.0):
-        # Jam nut & threaded rod-end shank
         add_hex_bolt(
             bm_dk,
             Vector((0.0, s * (half_l - 0.035), 0.0)),
             Vector((0.0, s * (half_l - 0.022), 0.0)),
-            0.0096,
+            0.0098,
             segments=6,
         )
         p_t0 = Vector((0.0, s * (half_l - 0.022), 0.0))
         p_t1 = Vector((0.0, s * (half_l - 0.008), 0.0))
         _add_thread_grooves(bm_alu, p_t0, p_t1, 0.0056, 0.0046, count=5, segments=16)
 
-        # Forged heim joint eye, bronze spherical race, dust seals, and through bolt sleeve
         eye_c = Vector((0.0, s * half_l, 0.0))
-        add_tube_between(bm_alu, eye_c + Vector((0.0, 0.0, -0.0062)), eye_c + Vector((0.0, 0.0, 0.0062)), 0.0118, 0.0118, 24)
-        add_tube_between(bm_br, eye_c + Vector((0.0, 0.0, -0.0074)), eye_c + Vector((0.0, 0.0, 0.0074)), 0.0082, 0.0082, 22)
-        add_tube_between(bm_dk, eye_c + Vector((0.0, 0.0, -0.0084)), eye_c + Vector((0.0, 0.0, -0.0068)), 0.0096, 0.0096, 20)
-        add_tube_between(bm_dk, eye_c + Vector((0.0, 0.0, 0.0068)), eye_c + Vector((0.0, 0.0, 0.0084)), 0.0096, 0.0096, 20)
+        add_tube_between(bm_alu, eye_c + Vector((0.0, 0.0, -0.0062)), eye_c + Vector((0.0, 0.0, 0.0062)), 0.0120, 0.0120, 24)
+        add_tube_between(bm_br, eye_c + Vector((0.0, 0.0, -0.0074)), eye_c + Vector((0.0, 0.0, 0.0074)), 0.0084, 0.0084, 22)
+        add_tube_between(bm_dk, eye_c + Vector((0.0, 0.0, -0.0084)), eye_c + Vector((0.0, 0.0, -0.0068)), 0.0098, 0.0098, 20)
+        add_tube_between(bm_dk, eye_c + Vector((0.0, 0.0, 0.0068)), eye_c + Vector((0.0, 0.0, 0.0084)), 0.0098, 0.0098, 20)
         add_tube_between(bm_dk, eye_c + Vector((0.0, 0.0, -0.0102)), eye_c + Vector((0.0, 0.0, 0.0102)), 0.0050, 0.0050, 14)
 
     objs = [
@@ -685,32 +690,32 @@ def build_tie_rod():
 
 def build_steering_knuckle(side_sign, filename):
     clear_scene()
-    mat_steel = _make_pbr_metal_mat("KnuckleSteel", (0.74, 0.77, 0.82), metallic=0.92, rough_base=0.24)
-    mat_dark = _make_pbr_metal_mat("KnuckleDark", (0.14, 0.15, 0.18), metallic=0.78, rough_base=0.34)
+    mat_steel = _make_pbr_metal_mat("KnuckleSteel", (0.78, 0.81, 0.86), metallic=0.93, rough_base=0.22)
+    mat_dark = _make_pbr_metal_mat("KnuckleDark", (0.12, 0.13, 0.16), metallic=0.80, rough_base=0.32)
+    mat_red = _make_pbr_metal_mat("KnuckleRedAnod", (0.82, 0.10, 0.11), metallic=0.70, rough_base=0.24)
     mat_brass = _make_pbr_metal_mat("KnuckleBrass", (0.80, 0.64, 0.25), metallic=0.90, rough_base=0.26)
 
     s = side_sign
     inboard = -s * 0.068
     bm_st = bmesh.new()
     bm_dk = bmesh.new()
+    bm_rd = bmesh.new()
     bm_br = bmesh.new()
 
-    # Stepped stub axle spindle + bearing shoulder + threads + hex locknut
-    add_tube_between(bm_st, Vector((inboard, 0.0, 0.0)), Vector((inboard + s * 0.024, 0.0, 0.0)), 0.0155, 0.0145, 24)
+    add_tube_between(bm_st, Vector((inboard, 0.0, 0.0)), Vector((inboard + s * 0.024, 0.0, 0.0)), 0.0158, 0.0148, 24)
     add_tube_between(bm_st, Vector((inboard + s * 0.024, 0.0, 0.0)), Vector((s * 0.018, 0.0, 0.0)), 0.0132, 0.0124, 24)
     _add_thread_grooves(bm_st, Vector((s * 0.018, 0.0, 0.0)), Vector((s * 0.032, 0.0, 0.0)), 0.0118, 0.0102, count=5, segments=20)
     add_hex_bolt(bm_dk, Vector((s * 0.024, 0.0, 0.0)), Vector((s * 0.035, 0.0, 0.0)), 0.0142, segments=6)
 
-    # Kingpin barrel, bronze thrust washers, and hex bolt/nyloc nut
-    add_tube_between(bm_st, Vector((inboard, 0.0, -0.044)), Vector((inboard, 0.0, 0.044)), 0.0168, 0.0168, 26)
+    add_tube_between(bm_st, Vector((inboard, 0.0, -0.044)), Vector((inboard, 0.0, 0.044)), 0.0172, 0.0172, 26)
+    add_tube_between(bm_rd, Vector((inboard, 0.0, 0.032)), Vector((inboard, 0.0, 0.043)), 0.0184, 0.0184, 24)
     add_tube_between(bm_br, Vector((inboard, 0.0, 0.043)), Vector((inboard, 0.0, 0.047)), 0.0152, 0.0152, 22)
     add_tube_between(bm_br, Vector((inboard, 0.0, -0.047)), Vector((inboard, 0.0, -0.043)), 0.0152, 0.0152, 22)
     add_tube_between(bm_dk, Vector((inboard, 0.0, -0.056)), Vector((inboard, 0.0, 0.056)), 0.0086, 0.0086, 16)
     add_hex_bolt(bm_dk, Vector((inboard, 0.0, 0.054)), Vector((inboard, 0.0, 0.063)), 0.0118, segments=6)
     add_hex_bolt(bm_dk, Vector((inboard, 0.0, -0.054)), Vector((inboard, 0.0, -0.063)), 0.0118, segments=6)
 
-    # Machined knuckle block & forged Ackerman steering arm with secondary adjustment boss
-    add_rounded_box(bm_dk, Vector((inboard + s * 0.015, 0.0, -0.003)), (0.030, 0.030, 0.044), 0.004, 2)
+    add_rounded_box(bm_dk, Vector((inboard + s * 0.015, 0.0, -0.003)), (0.032, 0.032, 0.046), 0.004, 2)
     p_kp = Vector((inboard, 0.0, 0.014))
     p_bj = Vector((-s * 0.070, -0.085, 0.017))
     p_ack2 = p_kp.lerp(p_bj, 0.72)
@@ -718,15 +723,15 @@ def build_steering_knuckle(side_sign, filename):
     arm_dir = Vector((p_bj.x - p_kp.x, p_bj.y - p_kp.y, 0.0)).normalized()
     arm_nrm = Vector((-arm_dir.y, arm_dir.x, 0.0))
     pts_arm = [
-        (p_kp.x + arm_nrm.x * 0.014, p_kp.y + arm_nrm.y * 0.014),
-        (p_bj.x + arm_nrm.x * 0.011, p_bj.y + arm_nrm.y * 0.011),
-        (p_bj.x + arm_dir.x * 0.011, p_bj.y + arm_dir.y * 0.011),
-        (p_bj.x - arm_nrm.x * 0.011, p_bj.y - arm_nrm.y * 0.011),
-        (p_kp.x - arm_nrm.x * 0.014, p_kp.y - arm_nrm.y * 0.014),
+        (p_kp.x + arm_nrm.x * 0.0145, p_kp.y + arm_nrm.y * 0.0145),
+        (p_bj.x + arm_nrm.x * 0.0115, p_bj.y + arm_nrm.y * 0.0115),
+        (p_bj.x + arm_dir.x * 0.0115, p_bj.y + arm_dir.y * 0.0115),
+        (p_bj.x - arm_nrm.x * 0.0115, p_bj.y - arm_nrm.y * 0.0115),
+        (p_kp.x - arm_nrm.x * 0.0145, p_kp.y - arm_nrm.y * 0.0145),
     ]
     add_extruded_polygon(bm_st, pts_arm, depth_min=0.010, depth_max=0.022, axis="Z", bevel_width=0.0018, bevel_segs=2)
+    add_tube_between(bm_st, p_kp + Vector((0.0, 0.0, 0.010)), p_bj + Vector((0.0, 0.0, 0.008)), 0.0048, 0.0038, 12)
 
-    # Dual Ackerman hole collars + brass pivot bushing + bolt
     add_tube_between(bm_br, p_bj + Vector((0.0, 0.0, -0.012)), p_bj + Vector((0.0, 0.0, 0.012)), 0.0076, 0.0076, 18)
     add_hex_bolt(bm_dk, p_bj + Vector((0.0, 0.0, 0.010)), p_bj + Vector((0.0, 0.0, 0.016)), 0.0068, segments=6)
     add_tube_between(bm_dk, p_ack2 + Vector((0.0, 0.0, -0.0075)), p_ack2 + Vector((0.0, 0.0, 0.0075)), 0.0046, 0.0046, 14)
@@ -734,6 +739,7 @@ def build_steering_knuckle(side_sign, filename):
     objs = [
         finalize_object("KnuckleSteel", bm_st, mat_steel, smooth=True, edge_split_deg=36.0, auto_uv_scale=5.0),
         finalize_object("KnuckleDark", bm_dk, mat_dark, smooth=True, edge_split_deg=36.0, auto_uv_scale=5.0),
+        finalize_object("KnuckleRed", bm_rd, mat_red, smooth=True, edge_split_deg=38.0, auto_uv_scale=5.5),
         finalize_object("KnuckleBrass", bm_br, mat_brass, smooth=True, edge_split_deg=42.0, auto_uv_scale=5.0),
     ]
     joined = join_objects(objs, "SteeringKnuckle")
@@ -745,15 +751,16 @@ def build_pedal(filename, is_gas=True):
     tex_grip = make_plastic_grain_pbr_textures(
         "TexPedalGrip",
         size=256,
-        base_rgb=(0.056, 0.060, 0.068),
+        base_rgb=(0.052, 0.056, 0.064),
         rough_base=0.82,
         grain_amp=0.025,
         normal_strength=1.8,
     )
-    mat_alu = _make_pbr_metal_mat("PedalAlu", (0.78, 0.81, 0.85), metallic=0.94, rough_base=0.22)
+    mat_alu = _make_pbr_metal_mat("PedalAlu", (0.82, 0.85, 0.89), metallic=0.94, rough_base=0.20)
+    mat_red = _make_pbr_metal_mat("PedalRedAnod", (0.82, 0.10, 0.11), metallic=0.70, rough_base=0.26)
     mat_rub = make_mat(
         "PedalGrip",
-        (0.056, 0.060, 0.068),
+        (0.052, 0.056, 0.064),
         metallic=0.0,
         roughness=0.82,
         image=tex_grip["albedo"],
@@ -761,10 +768,11 @@ def build_pedal(filename, is_gas=True):
         normal_strength=1.35,
         orm_image=tex_grip["orm"],
     )
-    mat_dark = _make_pbr_metal_mat("PedalMount", (0.14, 0.15, 0.18), metallic=0.78, rough_base=0.35)
+    mat_dark = _make_pbr_metal_mat("PedalMount", (0.13, 0.14, 0.17), metallic=0.80, rough_base=0.34)
     mat_brass = _make_pbr_metal_mat("PedalBrass", (0.80, 0.64, 0.25), metallic=0.90, rough_base=0.26)
 
     bm_alu = bmesh.new()
+    bm_rd = bmesh.new()
     bm_rub = bmesh.new()
     bm_dk = bmesh.new()
     bm_br = bmesh.new()
@@ -774,7 +782,6 @@ def build_pedal(filename, is_gas=True):
     hw_bot = pw * 0.42
     hw_top = pw * 0.52
 
-    # Trapezoidal billet racing pedal blade (normal facing -Y toward driver's shoe)
     blade_pts = [
         (-hw_bot, 0.008),
         (hw_bot, 0.008),
@@ -785,9 +792,9 @@ def build_pedal(filename, is_gas=True):
     ]
     add_extruded_polygon(bm_alu, blade_pts, depth_min=-0.0045, depth_max=0.0055, axis="Y", bevel_width=0.0018, bevel_segs=2)
 
-    # Folded heel-rest stop lip with triangular side gussets
     lip_len = 0.024 if is_gas else 0.028
     add_rounded_box(bm_alu, Vector((0.0, -lip_len * 0.5, 0.018)), (pw * 1.04, lip_len, 0.012), 0.0022, 2)
+    add_rounded_box(bm_rd, Vector((0.0, -lip_len + 0.001, 0.018)), (pw * 0.92, 0.004, 0.007), 0.0012, 1)
     for sx in (-1.0, 1.0):
         add_extruded_polygon(
             bm_alu,
@@ -799,38 +806,14 @@ def build_pedal(filename, is_gas=True):
             bevel_segs=1,
         )
 
-    # Pivot sleeve, bronze end bushings, hex pivot bolts, and return-spring coils
     add_tube_between(bm_dk, Vector((-pw * 0.52, 0.0, 0.0)), Vector((pw * 0.52, 0.0, 0.0)), 0.0115, 0.0115, 22)
     for sx in (-1.0, 1.0):
-        add_tube_between(
-            bm_br,
-            Vector((sx * pw * 0.50, 0.0, 0.0)),
-            Vector((sx * pw * 0.56, 0.0, 0.0)),
-            0.0128,
-            0.0122,
-            18,
-        )
-        add_hex_bolt(
-            bm_alu,
-            Vector((sx * pw * 0.55, 0.0, 0.0)),
-            Vector((sx * pw * 0.61, 0.0, 0.0)),
-            0.0072,
-            segments=6,
-        )
-    # Coiled torsion spring visual wraps on pivot barrel
+        add_tube_between(bm_br, Vector((sx * pw * 0.50, 0.0, 0.0)), Vector((sx * pw * 0.56, 0.0, 0.0)), 0.0128, 0.0122, 18)
+        add_hex_bolt(bm_alu, Vector((sx * pw * 0.55, 0.0, 0.0)), Vector((sx * pw * 0.61, 0.0, 0.0)), 0.0072, segments=6)
     for k in range(4):
         sx = -0.018 + k * 0.0052
-        add_tube_between(
-            bm_alu,
-            Vector((sx, 0.0, 0.0)),
-            Vector((sx + 0.0028, 0.0008, 0.0)),
-            0.0148,
-            0.0148,
-            20,
-            cap=False,
-        )
+        add_tube_between(bm_alu, Vector((sx, 0.0, 0.0)), Vector((sx + 0.0028, 0.0008, 0.0)), 0.0148, 0.0148, 20, cap=False)
 
-    # Rear clevis bracket, cross-pin, jam nut, and throttle/brake rod
     rod_z = ph * 0.42
     for sx in (-0.0085, 0.0085):
         add_rounded_box(bm_dk, Vector((sx, 0.022, rod_z)), (0.005, 0.036, 0.022), 0.0012, 1)
@@ -841,7 +824,6 @@ def build_pedal(filename, is_gas=True):
     add_tube_between(bm_alu, p_rod0, p_rod0.lerp(p_rod1, 0.72), 0.0038, 0.0038, 14)
     _add_thread_grooves(bm_alu, p_rod0.lerp(p_rod1, 0.72), p_rod1, 0.0040, 0.0031, count=5, segments=14)
 
-    # Anti-slip rubber grip pads with recessed channels and countersunk mounting bolts
     n_ribs = 5 if is_gas else 4
     z_start = 0.048
     z_span = ph - 0.072
@@ -855,6 +837,7 @@ def build_pedal(filename, is_gas=True):
 
     objs = [
         finalize_object("PedalAlu", bm_alu, mat_alu, smooth=True, edge_split_deg=36.0, auto_uv_scale=6.0),
+        finalize_object("PedalRed", bm_rd, mat_red, smooth=True, edge_split_deg=38.0, auto_uv_scale=6.0),
         finalize_object("PedalGrip", bm_rub, mat_rub, smooth=True, edge_split_deg=44.0, auto_uv_scale=8.0),
         finalize_object("PedalMount", bm_dk, mat_dark, smooth=True, edge_split_deg=38.0, auto_uv_scale=6.0),
         finalize_object("PedalBrass", bm_br, mat_brass, smooth=True, edge_split_deg=42.0, auto_uv_scale=6.0),
