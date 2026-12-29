@@ -16,11 +16,16 @@ var has_delta_val: bool = false
 var race_active: bool = false
 var race_completed: bool = false
 var paused: bool = false
+var countdown_active: bool = false
 var current_lap: int = 1
 var last_checkpoint_index: int = -1
 var lap_times: Array[float] = []
 
 var _player_kart: Node = null
+
+
+func _ready() -> void:
+	_sync_total_laps_from_settings()
 
 
 func _process(delta: float) -> void:
@@ -31,8 +36,28 @@ func _process(delta: float) -> void:
 	total_race_time += dt
 
 
+func _sync_total_laps_from_settings() -> void:
+	var sm: Node = get_node_or_null("/root/SettingsManager")
+	if sm != null and sm.has_method("get_lap_count"):
+		total_laps = maxi(1, int(sm.call("get_lap_count")))
+	else:
+		total_laps = maxi(1, total_laps)
+
+
+func set_total_laps(value: int) -> void:
+	total_laps = clampi(value, 1, 50)
+
+
+func get_total_laps() -> int:
+	return maxi(1, total_laps)
+
+
+func set_countdown_active(value: bool) -> void:
+	countdown_active = value
+
+
 func _is_paused() -> bool:
-	if paused or get_tree().paused:
+	if paused or countdown_active or get_tree().paused:
 		return true
 	if not is_instance_valid(_player_kart):
 		_player_kart = get_tree().get_first_node_in_group("player_kart")
@@ -48,6 +73,7 @@ func set_paused(value: bool) -> void:
 
 
 func reset_session() -> void:
+	_sync_total_laps_from_settings()
 	current_lap_time = 0.0
 	total_race_time = 0.0
 	last_lap_time = 0.0
@@ -59,11 +85,13 @@ func reset_session() -> void:
 	race_active = false
 	race_completed = false
 	paused = false
+	countdown_active = false
 	lap_times.clear()
 	_player_kart = null
 
 
 func start_race() -> void:
+	_sync_total_laps_from_settings()
 	current_lap_time = 0.0
 	total_race_time = 0.0
 	last_checkpoint_index = -1
@@ -116,6 +144,16 @@ func cross_start_finish_line() -> void:
 		current_lap += 1
 		current_lap_time = 0.0
 		last_checkpoint_index = -1
+
+
+func get_race_summary() -> Dictionary:
+	return {
+		"total_time": total_race_time,
+		"best_lap": best_lap_time,
+		"completed_laps": lap_times.size(),
+		"total_laps": get_total_laps(),
+		"finished": race_completed,
+	}
 
 
 @warning_ignore("integer_division")
