@@ -234,14 +234,14 @@ def make_suit_pbr_textures(name_prefix="TexSuit", size=512, base_rgb=(0.105, 0.1
             albedo_buf[idx + 2] = _clamp01(bb + color_shift * 1.05)
             albedo_buf[idx + 3] = 1.0
 
-            ao = 0.90 + 0.10 * h
+            ao = 0.84 + 0.16 * h
             rough = _clamp01(0.84 + (0.5 - weave_h) * 0.08 + fine * 0.6)
             orm_buf[idx] = ao
             orm_buf[idx + 1] = rough
             orm_buf[idx + 2] = 0.0
             orm_buf[idx + 3] = 1.0
 
-    normal_buf = _height_to_normal_rgba(heights, size, size, strength=1.45, wrap_x=True, wrap_y=True)
+    normal_buf = _height_to_normal_rgba(heights, size, size, strength=1.75, wrap_x=True, wrap_y=True)
     return {
         "albedo": create_packed_image(f"{name_prefix}_Albedo", size, size, albedo_buf, is_color=True),
         "normal": create_packed_image(f"{name_prefix}_Normal", size, size, normal_buf, is_color=False),
@@ -268,16 +268,16 @@ def make_carbon_pbr_textures(name_prefix="TexCarbon", size=256):
                 ridge = math.sin(fx * math.pi)
                 strand = 0.90 + 0.10 * math.sin((y % cell) * 1.57)
                 h = 0.42 + 0.56 * ridge * strand
-                v = 0.068 + 0.046 * ridge
-                rough = 0.24 + 0.08 * (1.0 - ridge)
-                metal = 0.20
+                v = 0.068 + 0.052 * ridge
+                rough = 0.28 + 0.09 * (1.0 - ridge)
+                metal = 0.07
             else:
                 ridge = math.sin(fy * math.pi)
                 strand = 0.90 + 0.10 * math.sin((x % cell) * 1.57)
                 h = 0.16 + 0.48 * ridge * strand
-                v = 0.032 + 0.028 * ridge
-                rough = 0.30 + 0.11 * (1.0 - ridge)
-                metal = 0.14
+                v = 0.028 + 0.026 * ridge
+                rough = 0.34 + 0.11 * (1.0 - ridge)
+                metal = 0.04
 
             heights[row_off + x] = _clamp01(h)
             idx = (row_off + x) * 4
@@ -337,7 +337,7 @@ def make_slick_tire_pbr_textures(name_prefix="TexSlickTire", width=1024, height=
                 r, g, b = base * 1.03, base * 0.99, base * 0.94
                 h = 0.54 + streak * 1.4 + grain * 2.2 + micro * 0.9
                 ao = 0.90 + 0.10 * wear
-                rough = 0.44 + 0.16 * (1.0 - wear) + grain * 0.8
+                rough = 0.60 + 0.14 * (1.0 - wear) + grain * 0.8
 
                 # Discrete circular wear indicator dimples around tread circumference
                 dimp_hit = False
@@ -391,11 +391,12 @@ def make_slick_tire_pbr_textures(name_prefix="TexSlickTire", width=1024, height=
                 mold_rib = 0.0
                 if abs(sw - 0.16) < 0.025 or abs(sw - 0.78) < 0.025:
                     mold_rib = 0.12
+                radial_rib = math.sin(ang * 120.0) * 0.035 if 0.22 < sw < 0.72 else 0.0
                 base = 0.048 + mold_rib * 0.03 + grain * 0.35 + micro * 0.25
                 r, g, b = base, base * 1.02, base * 1.08
-                h = 0.46 + mold_rib + grain * 1.1 + micro * 0.4
+                h = 0.46 + mold_rib + radial_rib + grain * 1.1 + micro * 0.4
                 ao = 0.86 + 0.08 * mold_rib
-                rough = 0.74 + grain * 0.6
+                rough = 0.78 + grain * 0.6
 
                 # Clean molded motorsport sidewall arcs (no distorted text)
                 if 0.30 < sw < 0.62:

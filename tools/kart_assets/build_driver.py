@@ -67,7 +67,7 @@ def _make_nomex_suit_mat(name="DriverNomexSuit", base_rgb=_NOMEX_BASE_RGB, size=
 def _make_leather_mat(name, base_rgb=(0.056, 0.060, 0.068), rough_base=0.62, perforated=False, suede=False, coat=0.0):
     tex = make_leather_pbr_textures(
         f"Tex_{name}",
-        size=256,
+        size=512,
         base_rgb=base_rgb,
         rough_base=rough_base,
         perforated=perforated,

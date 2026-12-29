@@ -227,6 +227,9 @@ def _add_opponent_steering_assembly(bm_frame, bm_steel, bm_rubber, bm_white):
     p_bot = Vector((0.0, 0.44, 0.14))
     p_top = Vector((0.0, 0.26, 0.56))
     add_tube_between(bm_steel, p_bot, p_top, 0.011, 0.011, 14)
+    p_mid = p_bot.lerp(p_top, (0.44 - 0.40) / (0.44 - 0.26))
+    add_tube_between(bm_frame, Vector((0.0, 0.40, 0.548)), p_mid, 0.011, 0.013, 12)
+    add_tube_between(bm_frame, p_mid + Vector((0.0, 0.018, -0.02)), p_mid + Vector((0.0, -0.018, 0.02)), 0.016, 0.016, 14)
 
     tilt = Matrix.Rotation(math.radians(-62.0), 4, "X")
     rim_pts = []
@@ -517,11 +520,6 @@ def build_opponent_kart(
     wheel_c, wheel_tilt = _add_opponent_steering_assembly(bm_frame, bm_steel, bm_rubber, bm_white)
     _add_seated_opponent_driver(bm_suit, bm_gear, bm_gear, bm_shell, bm_h_acc, bm_visor, bm_rubber, wheel_c, wheel_tilt)
 
-    # All four racing slick wheels
-    for sx in (-1.0, 1.0):
-        _add_wheel_at(bm_tire, bm_rim, bm_livery, bm_steel, Vector((sx * 0.495, 0.52, 0.135)), 0.135, 0.068, is_rear=False, side_sign=sx)
-        _add_wheel_at(bm_tire, bm_rim, bm_livery, bm_steel, Vector((sx * 0.550, -0.52, 0.145)), 0.145, 0.105, is_rear=True, side_sign=sx)
-
     objs = [
         finalize_object("OppFrame", bm_frame, mat_frame, smooth=True, edge_split_deg=40.0, auto_uv_scale=3.5),
         finalize_object("OppSteel", bm_steel, mat_steel, smooth=True, edge_split_deg=38.0, auto_uv_scale=4.5),
@@ -539,8 +537,6 @@ def build_opponent_kart(
         finalize_object("OppTank", bm_tank, mat_tank, smooth=True, edge_split_deg=48.0, auto_uv_scale=4.0),
         finalize_object("OppNumPlate", bm_num, mat_num, smooth=False, edge_split_deg=0.0, recalc_normals=False, auto_uv_scale=None),
         finalize_object("OppRainLight", bm_led, mat_led, smooth=True, edge_split_deg=55.0, auto_uv_scale=6.0),
-        finalize_object("OppTire", bm_tire, mat_tire, smooth=True, edge_split_deg=65.0, recalc_normals=False, auto_uv_scale=None),
-        finalize_object("OppRim", bm_rim, mat_rim, smooth=True, edge_split_deg=42.0, auto_uv_scale=5.0),
         finalize_object("OppDriverSuit", bm_suit, mat_suit, smooth=True, edge_split_deg=72.0, auto_uv_scale=None),
         finalize_object("OppDriverGear", bm_gear, mat_suede, smooth=True, edge_split_deg=62.0, auto_uv_scale=6.5),
         finalize_object("OppHelmetShell", bm_shell, mat_shell, smooth=True, edge_split_deg=68.0, auto_uv_scale=None),

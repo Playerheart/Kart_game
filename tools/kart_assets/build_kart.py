@@ -672,7 +672,7 @@ def _build_engine_and_drivetrain(bm_eng, bm_frame, bm_red, bm_gold, bm_exhaust, 
 def build_kart_chassis():
     clear_scene()
 
-    tex_carbon = make_carbon_pbr_textures("TexKartCarbon", size=256)
+    tex_carbon = make_carbon_pbr_textures("TexKartCarbon", size=512)
     tex_disc = make_brake_disc_pbr_textures("TexKartBrakeDisc", size=256)
     tex_num = make_number_plate_texture(
         "TexKartNumPlate",

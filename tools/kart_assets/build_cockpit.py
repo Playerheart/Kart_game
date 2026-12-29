@@ -160,19 +160,19 @@ def build_steering_wheel():
 
     tex_grip = make_leather_pbr_textures(
         "TexWheelGrip",
-        size=256,
+        size=512,
         base_rgb=(0.044, 0.047, 0.054),
-        rough_base=0.66,
+        rough_base=0.68,
         perforated=True,
     )
     tex_stripe = make_leather_pbr_textures(
         "TexWheelYellow",
         size=256,
-        base_rgb=(0.98, 0.80, 0.06),
-        rough_base=0.44,
+        base_rgb=(0.94, 0.74, 0.06),
+        rough_base=0.52,
         perforated=False,
     )
-    tex_carbon = make_carbon_pbr_textures("TexCarbonDash", size=256)
+    tex_carbon = make_carbon_pbr_textures("TexCarbonDash", size=512)
     tex_rubber = make_plastic_grain_pbr_textures(
         "TexDashRubber",
         size=256,
@@ -197,19 +197,19 @@ def build_steering_wheel():
         "WheelGrip",
         (0.044, 0.047, 0.054),
         metallic=0.0,
-        roughness=0.66,
+        roughness=0.68,
         image=tex_grip["albedo"],
         normal_image=tex_grip["normal"],
-        normal_strength=1.18,
+        normal_strength=1.25,
         orm_image=tex_grip["orm"],
     )
     mat_stripe = make_mat(
         "WheelYellow",
-        (0.98, 0.80, 0.06),
+        (0.94, 0.74, 0.06),
         metallic=0.0,
-        roughness=0.44,
-        coat=0.14,
-        coat_roughness=0.28,
+        roughness=0.52,
+        coat=0.08,
+        coat_roughness=0.30,
         image=tex_stripe["albedo"],
         normal_image=tex_stripe["normal"],
         normal_strength=0.62,
@@ -223,8 +223,8 @@ def build_steering_wheel():
     mat_dash = make_mat(
         "DashBody",
         (0.075, 0.084, 0.102),
-        metallic=0.20,
-        roughness=0.26,
+        metallic=0.06,
+        roughness=0.28,
         coat=0.78,
         coat_roughness=0.09,
         image=tex_carbon["albedo"],
@@ -458,16 +458,16 @@ def build_steering_wheel():
 
     add_rounded_box(bm_hub, Vector((0.0, 0.008, -0.074)), (0.084, 0.008, 0.022), 0.002, 2)
     add_rounded_box(bm_hub, Vector((0.0, 0.008, -0.098)), (0.068, 0.008, 0.024), 0.002, 2)
-    add_tube_between(bm_hub, Vector((0.0, -0.002, -0.022)), Vector((0.0, 0.048, -0.022)), 0.042, 0.036, 36)
-    add_tube_between(bm_red_anod, Vector((0.0, 0.044, -0.022)), Vector((0.0, 0.055, -0.022)), 0.0405, 0.0385, 36)
-    add_tube_between(bm_alu, Vector((0.0, 0.054, -0.022)), Vector((0.0, 0.060, -0.022)), 0.037, 0.035, 36)
-    add_tube_between(bm_hub, Vector((0.0, 0.059, -0.022)), Vector((0.0, 0.070, -0.022)), 0.031, 0.028, 28)
+    add_tube_between(bm_hub, Vector((0.0, -0.002, 0.0)), Vector((0.0, 0.048, 0.0)), 0.042, 0.036, 36)
+    add_tube_between(bm_red_anod, Vector((0.0, 0.044, 0.0)), Vector((0.0, 0.055, 0.0)), 0.0405, 0.0385, 36)
+    add_tube_between(bm_alu, Vector((0.0, 0.054, 0.0)), Vector((0.0, 0.060, 0.0)), 0.037, 0.035, 36)
+    add_tube_between(bm_hub, Vector((0.0, 0.059, 0.0)), Vector((0.0, 0.070, 0.0)), 0.031, 0.028, 28)
 
     add_rounded_box(bm_alu, Vector((0.0, -0.003, 0.010)), (0.056, 0.008, 0.058), 0.002, 2)
     add_rounded_box(bm_hub, Vector((0.0, -0.010, -0.008)), (0.062, 0.010, 0.014), 0.002, 2)
 
-    add_tube_between(bm_alu, Vector((0.0, -0.005, -0.022)), Vector((0.0, 0.003, -0.022)), 0.016, 0.015, 24)
-    add_tube_between(bm_red_anod, Vector((0.0, -0.0068, -0.022)), Vector((0.0, -0.003, -0.022)), 0.0085, 0.0085, 18)
+    add_tube_between(bm_alu, Vector((0.0, -0.005, 0.0)), Vector((0.0, 0.003, 0.0)), 0.016, 0.015, 24)
+    add_tube_between(bm_red_anod, Vector((0.0, -0.0068, 0.0)), Vector((0.0, -0.003, 0.0)), 0.0085, 0.0085, 18)
     for lx in (-0.026, 0.0, 0.026):
         add_hex_bolt(bm_alu, Vector((lx, 0.004, -0.074)), Vector((lx, -0.0005, -0.074)), 0.0036, segments=6)
 
