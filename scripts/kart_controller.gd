@@ -21,7 +21,8 @@ const TIE_ROD_NOMINAL_LEN: float = 0.390
 
 const GRIP_OFFSET_L := Vector3(-0.165, 0.000, 0.122)
 const GRIP_OFFSET_R := Vector3(0.165, 0.000, 0.122)
-const GRIP_PLANE_ANGLE_DEG: float = 25.0
+const GRIP_PLANE_ANGLE_DEG: float = 10.0
+const GLOVE_ROLL_OFFSET_DEG: float = 90.0 # Разворачивает перчатки в одну плоскость с предплечьем
 const WRIST_MARKER_L := Vector3(0.0, 0.0, 0.008)
 const WRIST_MARKER_R := Vector3(0.0, 0.0, 0.008)
 const WRIST_JOINT_RADIUS: float = 0.036
@@ -101,8 +102,8 @@ var _hit_cooldown: float = 0.0
 var _gyro_zero: float = 0.0
 var _gyro_ready: bool = false
 var _wheel_bump_phase: float = 0.0
-var _l_pole_smooth := Vector3(-0.35, 0.18, 0.02)
-var _r_pole_smooth := Vector3(0.35, 0.18, 0.02)
+var _l_pole_smooth := Vector3(-0.78, -0.55, 0.22)
+var _r_pole_smooth := Vector3(0.78, -0.55, 0.22)
 
 # --- Узлы рига ---
 var _wheel_mount: Node3D
@@ -453,10 +454,11 @@ func _build_cockpit_from_blender() -> void:
 		_steering_wheel.add_child(col)
 
 	var grip_angle_rad: float = deg_to_rad(GRIP_PLANE_ANGLE_DEG)
+	var glove_roll_rad: float = deg_to_rad(GLOVE_ROLL_OFFSET_DEG)
 
 	_left_grip = Node3D.new()
 	_left_grip.position = GRIP_OFFSET_L
-	_left_grip.rotation.y = grip_angle_rad
+	_left_grip.rotation = Vector3(0.0, grip_angle_rad, -glove_roll_rad)
 	_steering_wheel.add_child(_left_grip)
 	var lg: Node3D = _load_glb("res://models/driver_glove_l.glb")
 	if lg != null:
@@ -464,7 +466,7 @@ func _build_cockpit_from_blender() -> void:
 
 	_right_grip = Node3D.new()
 	_right_grip.position = GRIP_OFFSET_R
-	_right_grip.rotation.y = -grip_angle_rad
+	_right_grip.rotation = Vector3(0.0, -grip_angle_rad, glove_roll_rad)
 	_steering_wheel.add_child(_right_grip)
 	var rg: Node3D = _load_glb("res://models/driver_glove_r.glb")
 	if rg != null:
@@ -569,11 +571,10 @@ func _place_limb_segment(seg: Node3D, a: Vector3, b: Vector3, pole_up: Vector3, 
 func _place_wrist_joint(joint: MeshInstance3D, wrist_pos: Vector3, forearm_node: Node3D, grip_basis: Basis) -> void:
 	if joint == null:
 		return
-	var blend_basis: Basis = grip_basis.orthonormalized()
+	var wrist_basis: Basis = grip_basis.orthonormalized()
 	if forearm_node != null:
-		var fa_basis: Basis = forearm_node.transform.basis.orthonormalized()
-		blend_basis = fa_basis.slerp(blend_basis, 0.75).orthonormalized()
-	joint.transform = Transform3D(blend_basis.scaled(Vector3(1.02, 0.88, 1.12)), wrist_pos)
+		wrist_basis = forearm_node.transform.basis.orthonormalized()
+	joint.transform = Transform3D(wrist_basis.scaled(Vector3(1.02, 0.88, 1.12)), wrist_pos)
 
 
 func _place_tie_rod(rod: Node3D, p_a: Vector3, p_b: Vector3) -> void:
@@ -624,19 +625,21 @@ func _update_driver_ik(delta: float) -> void:
 	var l_shoulder: Vector3 = Vector3(-0.185 + sway_x, 0.425, -0.016 + sway_z - reach_l * 0.40)
 	var r_shoulder: Vector3 = Vector3(0.185 + sway_x, 0.425, -0.016 + sway_z - reach_r * 0.40)
 
-	var l_high: float = clampf((l_wrist.y - 0.50) * 4.5, 0.0, 1.0)
-	var r_high: float = clampf((r_wrist.y - 0.50) * 4.5, 0.0, 1.0)
-	
-	# Анатомическое позиционирование локтевых полюсов: естественный наклон вниз-наружу
+	# Направления локтей (pole_hint — именно вектор направления, не позиция!)
+	# При повороте направо (steer_input > 0): левый локоть вверх, правый — вниз.
+	# При повороте налево  (steer_input < 0): правый локоть вверх, левый — вниз.
+	var l_turn_lift: float = clampf(steer_input, -1.0, 1.0)
+	var r_turn_lift: float = clampf(-steer_input, -1.0, 1.0)
+
 	var l_pole_target := Vector3(
-		-0.34 + sway_x * 0.6 - steer_input * 0.09 - l_high * 0.05,
-		0.20 + sway_z * 0.2 + l_high * 0.06,
-		0.01 + clampf(l_wrist.z * 0.12, -0.04, 0.04)
+		-0.78 - maxf(0.0, l_turn_lift) * 0.22 + maxf(0.0, -l_turn_lift) * 0.12,
+		-0.55 + l_turn_lift * 0.95,
+		0.22 - l_turn_lift * 0.10
 	)
 	var r_pole_target := Vector3(
-		0.34 + sway_x * 0.6 - steer_input * 0.09 + r_high * 0.05,
-		0.20 + sway_z * 0.2 + r_high * 0.06,
-		0.01 + clampf(r_wrist.z * 0.12, -0.04, 0.04)
+		0.78 + maxf(0.0, r_turn_lift) * 0.22 - maxf(0.0, -r_turn_lift) * 0.12,
+		-0.55 + r_turn_lift * 0.95,
+		0.22 - r_turn_lift * 0.10
 	)
 
 	var pole_alpha: float = 1.0 if delta <= 0.0 else clampf(delta * 18.0, 0.0, 1.0)
@@ -858,8 +861,8 @@ func reset_to_start() -> void:
 	_throttle_smooth = 0.0
 	_brake_smooth = 0.0
 	_wheel_bump_phase = 0.0
-	_l_pole_smooth = Vector3(-0.35, 0.18, 0.02)
-	_r_pole_smooth = Vector3(0.35, 0.18, 0.02)
+	_l_pole_smooth = Vector3(-0.78, -0.55, 0.22)
+	_r_pole_smooth = Vector3(0.78, -0.55, 0.22)
 	_engine_rpm = engine_idle_rpm
 	_clutch_lock = 0.0
 	current_rpm_ratio = 0.10
