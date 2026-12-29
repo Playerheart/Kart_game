@@ -11,9 +11,9 @@ const HUDControlsScript: GDScript = preload("res://scripts/hud_controls.gd")
 const PLAYER_START_POS := Vector3(0.0, 0.06, 20.0)
 
 const AI_GRID_CONFIGS := [
-	{"name": "AI_Kart_1", "driver": "AI #1", "pos": Vector3(-1.65, 0.06, 24.4), "pace": 0.92, "tint": Color(0.14, 0.46, 0.92, 1.0)},
-	{"name": "AI_Kart_2", "driver": "AI #2", "pos": Vector3(1.65, 0.06, 24.4), "pace": 0.96, "tint": Color(0.92, 0.68, 0.12, 1.0)},
-	{"name": "AI_Kart_3", "driver": "AI #3", "pos": Vector3(0.0, 0.06, 27.2), "pace": 0.99, "tint": Color(0.18, 0.72, 0.44, 1.0)},
+	{"name": "AI_Kart_1", "driver": "ИИ 1", "pos": Vector3(-1.65, 0.06, 24.4), "pace": 0.92, "tint": Color(0.14, 0.46, 0.92, 1.0)},
+	{"name": "AI_Kart_2", "driver": "ИИ 2", "pos": Vector3(1.65, 0.06, 24.4), "pace": 0.96, "tint": Color(0.92, 0.68, 0.12, 1.0)},
+	{"name": "AI_Kart_3", "driver": "ИИ 3", "pos": Vector3(0.0, 0.06, 27.2), "pace": 0.99, "tint": Color(0.18, 0.72, 0.44, 1.0)},
 ]
 
 var _lap_timer: Node
@@ -26,15 +26,21 @@ var _waypoints: PackedVector3Array = PackedVector3Array()
 var _ai_karts: Array[CharacterBody3D] = []
 var _ai_grid_transforms: Array[Transform3D] = []
 
+var _race_tracking_active: bool = false
+var _race_elapsed: float = 0.0
+var _ai_stats: Array[Dictionary] = []
+
 
 func _ready() -> void:
 	_setup_environment()
 
-	# 1. Таймер кругов
+	# 1. Таймер кругов (подключаем обработчик финиша до создания HUD)
 	_lap_timer = LapTimerScript.new()
 	_lap_timer.name = "LapTimer"
 	_lap_timer.set("total_checkpoints", 3)
-	_lap_timer.set("total_laps", 5)
+	_lap_timer.set("total_laps", _get_configured_lap_count())
+	if _lap_timer.has_signal("race_finished") and not _lap_timer.is_connected("race_finished", _on_player_race_finished):
+		_lap_timer.connect("race_finished", _on_player_race_finished)
 	add_child(_lap_timer)
 
 	# 2. Замкнутая крытая трасса с PBR-материалами, рельефом и контактными тенями
@@ -65,9 +71,10 @@ func _ready() -> void:
 	_kart.name = "PlayerKart"
 	_kart.set("lap_timer", _lap_timer)
 	_kart.position = PLAYER_START_POS
+	_kart.set("controls_paused", true)
 	add_child(_kart)
 
-	# 5. Единственная POV-камера (на уровне шлема, согласована с base_fov = 64°)
+	# 5. Единственная POV-камера (на уровне шлема, согласована с base_fov = 74°)
 	_cam = POVCameraScript.new()
 	_cam.name = "POVCamera"
 	_cam.set("kart", _kart)
@@ -76,8 +83,9 @@ func _ready() -> void:
 	_cam.current = true
 	_kart.add_child(_cam)
 
-	# 6. ИИ-соперники на стартовой решётке
+	# 6. ИИ-соперники на стартовой решётке (на паузе до окончания светофора)
 	_setup_ai_karts()
+	_reset_ai_stats()
 
 	# 7. Тёплый процедурный звук 4-тактного карта + эхо зала + визг резины
 	_audio = EngineAudioScript.new()
@@ -85,7 +93,7 @@ func _ready() -> void:
 	_audio.set("kart", _kart)
 	add_child(_audio)
 
-	# 8. Полупрозрачный HUD + настройки + перетаскивание кнопок
+	# 8. Полупрозрачный HUD + настройки + светофор + финишная таблица
 	_hud = HUDControlsScript.new()
 	_hud.name = "HUD"
 	_hud.set("kart", _kart)
@@ -96,9 +104,43 @@ func _ready() -> void:
 		_hud.connect("restart_requested", _on_restart_requested)
 	if _hud.has_signal("pause_toggled") and not _hud.is_connected("pause_toggled", _on_pause_toggled):
 		_hud.connect("pause_toggled", _on_pause_toggled)
+	if _hud.has_signal("countdown_finished") and not _hud.is_connected("countdown_finished", _on_countdown_finished):
+		_hud.connect("countdown_finished", _on_countdown_finished)
 
-	if _lap_timer.has_method("start_race"):
-		_lap_timer.call("start_race")
+	if _lap_timer.has_method("set_paused"):
+		_lap_timer.call("set_paused", true)
+
+
+func _physics_process(delta: float) -> void:
+	if not _race_tracking_active or delta <= 0.0 or get_tree().paused:
+		return
+	if is_instance_valid(_lap_timer):
+		var paused_v: Variant = _lap_timer.get("paused")
+		var cd_v: Variant = _lap_timer.get("countdown_active")
+		if (typeof(paused_v) == TYPE_BOOL and bool(paused_v)) or (typeof(cd_v) == TYPE_BOOL and bool(cd_v)):
+			return
+	if is_instance_valid(_kart):
+		var cp_v: Variant = _kart.get("controls_paused")
+		if typeof(cp_v) == TYPE_BOOL and bool(cp_v):
+			return
+
+	_race_elapsed += minf(delta, 0.25)
+	_update_ai_race_progress()
+
+
+func _get_configured_lap_count() -> int:
+	var sm: Node = get_node_or_null("/root/SettingsManager")
+	if sm != null:
+		if sm.has_method("get_lap_count"):
+			return clampi(int(sm.call("get_lap_count")), 1, 50)
+		var v: Variant = sm.get("lap_count")
+		if v != null:
+			return clampi(int(v), 1, 50)
+	if is_instance_valid(_lap_timer):
+		var tv: Variant = _lap_timer.get("total_laps")
+		if tv != null:
+			return clampi(int(tv), 1, 50)
+	return 5
 
 
 func _collect_waypoints() -> PackedVector3Array:
@@ -151,9 +193,10 @@ func _setup_ai_karts() -> void:
 		var ai := CharacterBody3D.new()
 		ai.set_script(AIKartControllerScript)
 		ai.name = str(cfg.get("name", "AIKart"))
-		ai.set("driver_name", str(cfg.get("driver", "AI")))
+		ai.set("driver_name", str(cfg.get("driver", "ИИ")))
 		ai.set("pace_multiplier", float(cfg.get("pace", 0.95)))
 		ai.set("body_tint", cfg.get("tint", Color(0.14, 0.46, 0.92, 1.0)))
+		ai.set("controls_paused", true)
 
 		var xform := Transform3D.IDENTITY
 		xform.origin = cfg.get("pos", Vector3(0.0, 0.06, 25.0))
@@ -169,6 +212,89 @@ func _setup_ai_karts() -> void:
 		_ai_grid_transforms.append(xform)
 
 
+func _reset_ai_stats() -> void:
+	_race_elapsed = 0.0
+	_ai_stats.clear()
+	var wp_count: int = _waypoints.size()
+	for i in range(_ai_karts.size()):
+		var ai: CharacterBody3D = _ai_karts[i]
+		var drv_name: String = str(AI_GRID_CONFIGS[i].get("driver", "ИИ %d" % (i + 1))) if i < AI_GRID_CONFIGS.size() else ("ИИ %d" % (i + 1))
+		var start_idx: int = _find_nearest_wp_index(ai.global_position) if is_instance_valid(ai) else 0
+		var start_prog: float = float(start_idx) / float(maxi(1, wp_count))
+		_ai_stats.append({
+			"name": drv_name,
+			"last_wp": start_idx,
+			"passed_mid": false,
+			"completed_laps": 0,
+			"progress": start_prog,
+			"lap_start_time": 0.0,
+			"best_lap": 0.0,
+			"total_time": 0.0,
+			"finished": false,
+		})
+
+
+func _find_nearest_wp_index(pos: Vector3) -> int:
+	if _waypoints.is_empty():
+		return 0
+	var best_idx: int = 0
+	var best_d2: float = INF
+	for i in range(_waypoints.size()):
+		var wp: Vector3 = _waypoints[i]
+		var dx: float = wp.x - pos.x
+		var dz: float = wp.z - pos.z
+		var d2: float = dx * dx + dz * dz
+		if d2 < best_d2:
+			best_d2 = d2
+			best_idx = i
+	return best_idx
+
+
+func _update_ai_race_progress() -> void:
+	var wp_count: int = _waypoints.size()
+	if wp_count < 4:
+		return
+	var target_laps: int = _get_configured_lap_count()
+	if is_instance_valid(_lap_timer) and _lap_timer.has_method("get_total_laps"):
+		target_laps = maxi(1, int(_lap_timer.call("get_total_laps")))
+
+	var low_thresh: int = int(floor(float(wp_count) * 0.25))
+	var high_thresh: int = int(floor(float(wp_count) * 0.75))
+	var mid_low: int = int(floor(float(wp_count) * 0.35))
+	var mid_high: int = int(floor(float(wp_count) * 0.65))
+
+	for i in range(_ai_karts.size()):
+		if i >= _ai_stats.size():
+			break
+		var st: Dictionary = _ai_stats[i]
+		if bool(st.get("finished", false)):
+			continue
+		var ai: CharacterBody3D = _ai_karts[i]
+		if not is_instance_valid(ai):
+			continue
+
+		var cur_wp: int = _find_nearest_wp_index(ai.global_position)
+		var last_wp: int = int(st.get("last_wp", 0))
+		if cur_wp >= mid_low and cur_wp <= mid_high:
+			st["passed_mid"] = true
+
+		if bool(st.get("passed_mid", false)) and last_wp >= high_thresh and cur_wp <= low_thresh:
+			var lap_t: float = maxf(0.01, _race_elapsed - float(st.get("lap_start_time", 0.0)))
+			st["lap_start_time"] = _race_elapsed
+			st["passed_mid"] = false
+			var prev_best: float = float(st.get("best_lap", 0.0))
+			if prev_best <= 0.0 or lap_t < prev_best:
+				st["best_lap"] = lap_t
+			var done_laps: int = int(st.get("completed_laps", 0)) + 1
+			st["completed_laps"] = done_laps
+			if done_laps >= target_laps:
+				st["finished"] = true
+				st["total_time"] = _race_elapsed
+
+		st["last_wp"] = cur_wp
+		st["progress"] = float(cur_wp) / float(wp_count)
+
+
 func _on_pause_toggled(paused: bool) -> void:
 	if is_instance_valid(_lap_timer) and _lap_timer.has_method("set_paused"):
 		_lap_timer.call("set_paused", paused)
@@ -177,24 +303,115 @@ func _on_pause_toggled(paused: bool) -> void:
 			ai.set("controls_paused", paused)
 
 
+func _on_countdown_finished() -> void:
+	if is_instance_valid(_lap_timer):
+		var target_laps: int = _get_configured_lap_count()
+		if _lap_timer.has_method("set_total_laps"):
+			_lap_timer.call("set_total_laps", target_laps)
+		else:
+			_lap_timer.set("total_laps", target_laps)
+		if _lap_timer.has_method("set_countdown_active"):
+			_lap_timer.call("set_countdown_active", false)
+		if _lap_timer.has_method("set_paused"):
+			_lap_timer.call("set_paused", false)
+		if _lap_timer.has_method("start_race"):
+			_lap_timer.call("start_race")
+	if is_instance_valid(_kart):
+		_kart.set("controls_paused", false)
+	for ai in _ai_karts:
+		if is_instance_valid(ai):
+			ai.set("controls_paused", false)
+	_race_tracking_active = true
+
+
+func _on_player_race_finished(best_lap: float) -> void:
+	_race_tracking_active = false
+	var target_laps: int = _get_configured_lap_count()
+	var player_total: float = _race_elapsed
+	var player_best: float = best_lap
+	if is_instance_valid(_lap_timer) and _lap_timer.has_method("get_race_summary"):
+		var summary: Dictionary = _lap_timer.call("get_race_summary")
+		player_total = float(summary.get("total_time", player_total))
+		var sb: float = float(summary.get("best_lap", player_best))
+		if sb > 0.0:
+			player_best = sb
+		target_laps = maxi(1, int(summary.get("total_laps", target_laps)))
+
+	var entries: Array[Dictionary] = []
+	entries.append({
+		"name": "ВЫ",
+		"is_player": true,
+		"finished": true,
+		"completed_laps": target_laps,
+		"progress": 1.0,
+		"total_time": player_total,
+		"best_lap": player_best,
+	})
+
+	for st in _ai_stats:
+		entries.append({
+			"name": str(st.get("name", "ИИ")),
+			"is_player": false,
+			"finished": bool(st.get("finished", false)),
+			"completed_laps": int(st.get("completed_laps", 0)),
+			"progress": float(st.get("progress", 0.0)),
+			"total_time": float(st.get("total_time", 0.0)) if bool(st.get("finished", false)) else 0.0,
+			"best_lap": float(st.get("best_lap", 0.0)),
+		})
+
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var fa: bool = bool(a.get("finished", false))
+		var fb: bool = bool(b.get("finished", false))
+		if fa != fb:
+			return fa
+		if fa and fb:
+			return float(a.get("total_time", 999999.0)) < float(b.get("total_time", 999999.0))
+		var pa: float = float(a.get("completed_laps", 0)) + float(a.get("progress", 0.0))
+		var pb: float = float(b.get("completed_laps", 0)) + float(b.get("progress", 0.0))
+		return pa > pb
+	)
+
+	var rows: Array[Dictionary] = []
+	for i in range(entries.size()):
+		var e: Dictionary = entries[i]
+		rows.append({
+			"pos": i + 1,
+			"name": str(e.get("name", "ИИ")),
+			"total_time": float(e.get("total_time", 0.0)),
+			"best_lap": float(e.get("best_lap", 0.0)),
+			"is_player": bool(e.get("is_player", false)),
+		})
+
+	if is_instance_valid(_hud) and _hud.has_method("set_race_results"):
+		_hud.call("set_race_results", rows)
+
+
 func _on_restart_requested() -> void:
+	_race_tracking_active = false
 	if is_instance_valid(_kart):
 		if _kart.has_method("reset_to_start"):
 			_kart.call("reset_to_start")
 		_kart.global_position = PLAYER_START_POS
-		_kart.set("controls_paused", false)
+		_kart.set("controls_paused", true)
 	if is_instance_valid(_cam) and _cam.has_method("reset_camera"):
 		_cam.call("reset_camera")
 	for i in range(_ai_karts.size()):
 		var ai: CharacterBody3D = _ai_karts[i]
 		if is_instance_valid(ai) and ai.has_method("reset_to_grid"):
 			ai.call("reset_to_grid", _ai_grid_transforms[i], -1)
-			ai.set("controls_paused", false)
+		if is_instance_valid(ai):
+			ai.set("controls_paused", true)
+	_reset_ai_stats()
 	if is_instance_valid(_lap_timer):
 		if _lap_timer.has_method("reset_session"):
 			_lap_timer.call("reset_session")
-		if _lap_timer.has_method("start_race"):
-			_lap_timer.call("start_race")
+		var target_laps: int = _get_configured_lap_count()
+		if _lap_timer.has_method("set_total_laps"):
+			_lap_timer.call("set_total_laps", target_laps)
+		else:
+			_lap_timer.set("total_laps", target_laps)
+		if _lap_timer.has_method("set_paused"):
+			_lap_timer.call("set_paused", true)
 
 
 func _build_hall_hdr_sky() -> Sky:
