@@ -2,8 +2,8 @@ extends Camera3D
 
 var kart: CharacterBody3D
 
-@export var base_fov: float = 64.0
-@export var max_speed_fov: float = 71.0
+@export var base_fov: float = 74.0
+@export var max_speed_fov: float = 82.0
 @export var fov_smooth: float = 5.5
 @export var tilt_multiplier: float = 3.2
 @export var pitch_g_multiplier: float = 2.4
@@ -197,4 +197,3 @@ func _process(delta: float) -> void:
 	rotation.z = lerpf(rotation.z, _initial_rot.z + deg_to_rad(target_roll_deg), smooth_rot)
 	rotation.x = lerpf(rotation.x, _initial_rot.x + deg_to_rad(target_pitch_deg), smooth_pitch)
 	rotation.y = lerpf(rotation.y, _initial_rot.y + deg_to_rad(target_yaw_deg), smooth_rot)
-
