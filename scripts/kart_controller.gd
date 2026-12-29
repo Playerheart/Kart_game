@@ -101,8 +101,8 @@ var _hit_cooldown: float = 0.0
 var _gyro_zero: float = 0.0
 var _gyro_ready: bool = false
 var _wheel_bump_phase: float = 0.0
-var _l_pole_smooth := Vector3(-0.88, -0.32, 0.22)
-var _r_pole_smooth := Vector3(0.88, -0.32, 0.22)
+var _l_pole_smooth := Vector3(-0.35, 0.18, 0.02)
+var _r_pole_smooth := Vector3(0.35, 0.18, 0.02)
 
 # --- Узлы рига ---
 var _wheel_mount: Node3D
@@ -319,7 +319,6 @@ func _upgrade_glb_materials(root: Node) -> void:
 									mat.roughness = 0.74
 								_apply_fallback_normal(mat, _fabric_normal_tex, 0.22)
 							elif mname.contains("dashscreen"):
-								# Отключаем запечённые в .glb статичные цифры/LED, чтобы не двоились с Label3D
 								mat.albedo_texture = null
 								mat.emission_texture = null
 								mat.roughness_texture = null
@@ -573,7 +572,7 @@ func _place_wrist_joint(joint: MeshInstance3D, wrist_pos: Vector3, forearm_node:
 	var blend_basis: Basis = grip_basis.orthonormalized()
 	if forearm_node != null:
 		var fa_basis: Basis = forearm_node.transform.basis.orthonormalized()
-		blend_basis = fa_basis.slerp(blend_basis, 0.5).orthonormalized()
+		blend_basis = fa_basis.slerp(blend_basis, 0.75).orthonormalized()
 	joint.transform = Transform3D(blend_basis.scaled(Vector3(1.02, 0.88, 1.12)), wrist_pos)
 
 
@@ -627,18 +626,20 @@ func _update_driver_ik(delta: float) -> void:
 
 	var l_high: float = clampf((l_wrist.y - 0.50) * 4.5, 0.0, 1.0)
 	var r_high: float = clampf((r_wrist.y - 0.50) * 4.5, 0.0, 1.0)
+	
+	# Анатомическое позиционирование локтевых полюсов: естественный наклон вниз-наружу
 	var l_pole_target := Vector3(
-		-0.88 - l_high * 0.10 + clampf(l_wrist.x * 0.25, -0.14, 0.10),
-		-0.34 + l_high * 0.30,
-		0.22 + clampf(l_wrist.z * 0.18, -0.08, 0.08)
+		-0.34 + sway_x * 0.6 - steer_input * 0.09 - l_high * 0.05,
+		0.20 + sway_z * 0.2 + l_high * 0.06,
+		0.01 + clampf(l_wrist.z * 0.12, -0.04, 0.04)
 	)
 	var r_pole_target := Vector3(
-		0.88 + r_high * 0.10 + clampf(r_wrist.x * 0.25, -0.10, 0.14),
-		-0.34 + r_high * 0.30,
-		0.22 + clampf(r_wrist.z * 0.18, -0.08, 0.08)
+		0.34 + sway_x * 0.6 - steer_input * 0.09 + r_high * 0.05,
+		0.20 + sway_z * 0.2 + r_high * 0.06,
+		0.01 + clampf(r_wrist.z * 0.12, -0.04, 0.04)
 	)
 
-	var pole_alpha: float = 1.0 if delta <= 0.0 else clampf(delta * 20.0, 0.0, 1.0)
+	var pole_alpha: float = 1.0 if delta <= 0.0 else clampf(delta * 18.0, 0.0, 1.0)
 	_l_pole_smooth = _l_pole_smooth.lerp(l_pole_target, pole_alpha)
 	_r_pole_smooth = _r_pole_smooth.lerp(r_pole_target, pole_alpha)
 
@@ -857,8 +858,8 @@ func reset_to_start() -> void:
 	_throttle_smooth = 0.0
 	_brake_smooth = 0.0
 	_wheel_bump_phase = 0.0
-	_l_pole_smooth = Vector3(-0.88, -0.32, 0.22)
-	_r_pole_smooth = Vector3(0.88, -0.32, 0.22)
+	_l_pole_smooth = Vector3(-0.35, 0.18, 0.02)
+	_r_pole_smooth = Vector3(0.35, 0.18, 0.02)
 	_engine_rpm = engine_idle_rpm
 	_clutch_lock = 0.0
 	current_rpm_ratio = 0.10
