@@ -60,10 +60,8 @@ var _slider_btn: Button
 var _sens_slider: HSlider
 var _sens_val_lbl: Label
 var _laps_val_lbl: Label
-var _gas_size_slider: HSlider
-var _gas_size_val_lbl: Label
-var _brake_size_slider: HSlider
-var _brake_size_val_lbl: Label
+var _pedal_size_slider: HSlider
+var _pedal_size_val_lbl: Label
 var _slider_size_row: HBoxContainer
 var _slider_size_slider: HSlider
 var _slider_size_val_lbl: Label
@@ -871,34 +869,24 @@ func _build_settings_overlay() -> void:
 	_style_button(_gyro_inv_btn, btn_idle_sb, btn_press_sb)
 	_gyro_inv_btn.pressed.connect(func() -> void:
 		var sm = get_node_or_null("/root/SettingsManager")
-		if sm != null:
-			sm.gyro_invert = not sm.gyro_invert
+		if sm != null and sm.get("gyro_invert") != null:
+			sm.set("gyro_invert", not bool(sm.get("gyro_invert")))
 			sm.save_settings()
 		_refresh_settings_ui()
 	)
 	g_row.add_child(_gyro_inv_btn)
 
-	var gas_row: Dictionary = _add_scale_row(vb, "Размер ГАЗ:", 0.6, 1.6, func(v: float) -> void:
+	var pedal_row: Dictionary = _add_scale_row(vb, "Размер ПЕДАЛЕЙ:", 0.75, 1.40, func(v: float) -> void:
 		var sm = get_node_or_null("/root/SettingsManager")
 		if sm != null:
-			sm.gas_scale = v
-		_gas_size_val_lbl.text = "%.2f×" % v
+			sm.pedal_scale = v
+		_pedal_size_val_lbl.text = "%.2f×" % v
 		_apply_layout_and_mode()
 	)
-	_gas_size_slider = gas_row["slider"] as HSlider
-	_gas_size_val_lbl = gas_row["val_lbl"] as Label
+	_pedal_size_slider = pedal_row["slider"] as HSlider
+	_pedal_size_val_lbl = pedal_row["val_lbl"] as Label
 
-	var brake_row: Dictionary = _add_scale_row(vb, "Размер ТОРМОЗ:", 0.6, 1.6, func(v: float) -> void:
-		var sm = get_node_or_null("/root/SettingsManager")
-		if sm != null:
-			sm.brake_scale = v
-		_brake_size_val_lbl.text = "%.2f×" % v
-		_apply_layout_and_mode()
-	)
-	_brake_size_slider = brake_row["slider"] as HSlider
-	_brake_size_val_lbl = brake_row["val_lbl"] as Label
-
-	var sld_row: Dictionary = _add_scale_row(vb, "Размер СЛАЙДЕР:", 0.7, 1.4, func(v: float) -> void:
+	var sld_row: Dictionary = _add_scale_row(vb, "Размер СЛАЙДЕР:", 0.75, 1.35, func(v: float) -> void:
 		var sm = get_node_or_null("/root/SettingsManager")
 		if sm != null:
 			sm.slider_scale = v
@@ -1328,20 +1316,20 @@ func _refresh_settings_ui() -> void:
 		_laps_val_lbl.text = str(_get_configured_lap_count())
 
 	var sens: float = float(sm.steer_sensitivity)
-	var gas_s: float = float(sm.gas_scale)
-	var brake_s: float = float(sm.brake_scale)
+	var pedal_s: float = float(sm.pedal_scale)
 	var sld_s: float = float(sm.slider_scale)
 
 	_sens_slider.set_value_no_signal(sens)
 	_sens_val_lbl.text = "%.1f" % sens
-	_gas_size_slider.set_value_no_signal(gas_s)
-	_gas_size_val_lbl.text = "%.2f×" % gas_s
-	_brake_size_slider.set_value_no_signal(brake_s)
-	_brake_size_val_lbl.text = "%.2f×" % brake_s
+	_pedal_size_slider.set_value_no_signal(pedal_s)
+	_pedal_size_val_lbl.text = "%.2f×" % pedal_s
 	_slider_size_slider.set_value_no_signal(sld_s)
 	_slider_size_val_lbl.text = "%.2f×" % sld_s
 
-	_gyro_inv_btn.text = "ИНВЕРСИЯ: ВКЛ" if bool(sm.gyro_invert) else "ИНВЕРСИЯ: ВЫКЛ"
+	var inv_val: Variant = sm.get("gyro_invert")
+	_gyro_inv_btn.visible = (inv_val != null)
+	if inv_val != null:
+		_gyro_inv_btn.text = "ИНВЕРСИЯ: ВКЛ" if bool(inv_val) else "ИНВЕРСИЯ: ВЫКЛ"
 	_sound_btn.text = "ЗВУК: ВКЛ" if bool(sm.sound_enabled) else "ЗВУК: ВЫКЛ"
 	if _resume_btn != null:
 		_resume_btn.text = "СТАРТ" if (not _race_has_started and not _countdown_active) else "ПРОДОЛЖИТЬ"
@@ -1388,11 +1376,12 @@ func _apply_layout_and_mode() -> void:
 		return
 	var area: Vector2 = _get_safe_area_size()
 	var top_pad: float = 82.0 if _edit_mode else 12.0
+	var pedal_s: float = float(sm.pedal_scale)
 
-	_gas_pad.size = BASE_PEDAL_SIZE * float(sm.gas_scale)
+	_gas_pad.size = BASE_PEDAL_SIZE * pedal_s
 	_gas_pad.position = _clamp_pad_center(area * sm.gas_pos, _gas_pad.size, area, top_pad) - _gas_pad.size * 0.5
 
-	_brake_pad.size = BASE_PEDAL_SIZE * float(sm.brake_scale)
+	_brake_pad.size = BASE_PEDAL_SIZE * pedal_s
 	_brake_pad.position = _clamp_pad_center(area * sm.brake_pos, _brake_pad.size, area, top_pad) - _brake_pad.size * 0.5
 
 	var sld_scale: float = float(sm.slider_scale)
