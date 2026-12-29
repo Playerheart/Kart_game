@@ -1,9 +1,3 @@
-В шаг Extract & Summarize Errors (on failure) добавлен Python-анализатор зависимостей ошибок и файлов:
- * Собирает ошибки из всех логов (blender_install.log, blender.log, import.log, smoke.log, godot.log, xcode.log) с учётом контекстных строк (at:, File "...", error:).
- * Извлекает упомянутые пути (res://..., models/..., tools/..., *.gd, *.tscn, *.tres, *.glb, *.py, *.swift, *.pbxproj и др.), проверяет их наличие и размер в репозитории.
- * Вытаскивает имена отсутствующих свойств/методов/ресурсов из типовых ошибок Godot (Invalid get index, Nonexistent function, Failed to load, Could not preload, Parse Error) и ищет по проекту, какие файлы ссылаются на проблемный файл или содержат/вызывают отсутствующий символ.
- * Формирует раздел === Зависимости ошибок и файлов === прямо в build/errors.txt и в GITHUB_STEP_SUMMARY.
-Полный код ios-build_2.yml
 name: Build Unsigned iOS IPA (Godot 4.8 + Blender)
 
 on:
