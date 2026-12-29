@@ -1,3 +1,9 @@
+В шаг Extract & Summarize Errors (on failure) добавлен Python-анализатор зависимостей ошибок и файлов:
+ * Собирает ошибки из всех логов (blender_install.log, blender.log, import.log, smoke.log, godot.log, xcode.log) с учётом контекстных строк (at:, File "...", error:).
+ * Извлекает упомянутые пути (res://..., models/..., tools/..., *.gd, *.tscn, *.tres, *.glb, *.py, *.swift, *.pbxproj и др.), проверяет их наличие и размер в репозитории.
+ * Вытаскивает имена отсутствующих свойств/методов/ресурсов из типовых ошибок Godot (Invalid get index, Nonexistent function, Failed to load, Could not preload, Parse Error) и ищет по проекту, какие файлы ссылаются на проблемный файл или содержат/вызывают отсутствующий символ.
+ * Формирует раздел === Зависимости ошибок и файлов === прямо в build/errors.txt и в GITHUB_STEP_SUMMARY.
+Полный код ios-build_2.yml
 name: Build Unsigned iOS IPA (Godot 4.8 + Blender)
 
 on:
@@ -254,27 +260,200 @@ jobs:
         if: failure()
         run: |
           mkdir -p build
-          : > build/errors.txt
+          python3 - <<'PYEOF'
+          import os
+          import re
+          from collections import defaultdict
 
-          for f in build/blender_install.log build/blender.log build/import.log build/smoke.log build/godot.log build/xcode.log; do
-            if [ -f "$f" ]; then
-              echo "=== $f ===" >> build/errors.txt
-              MATCHES=$(grep -iE "error|traceback|failed|exception|unable to read|reason:|missing|not found|exit code" "$f" | tail -n 50 || true)
-              if [ -n "$MATCHES" ]; then
-                echo "$MATCHES" >> build/errors.txt
-              else
-                echo "(Ключевые слова ошибок не найдены, последние 40 строк лога:)" >> build/errors.txt
-                tail -n 40 "$f" >> build/errors.txt
-              fi
-              echo "" >> build/errors.txt
-            fi
-          done
+          LOG_FILES = [
+              "build/blender_install.log",
+              "build/blender.log",
+              "build/import.log",
+              "build/smoke.log",
+              "build/godot.log",
+              "build/xcode.log",
+          ]
 
-          echo "=== models/ listing ===" >> build/errors.txt
-          ls -lh models/ >> build/errors.txt 2>&1 || echo "(models/ empty or missing)" >> build/errors.txt
-          echo "" >> build/errors.txt
+          IGNORE_DIRS = {".git", ".godot", "build", "DerivedData", "__pycache__", ".import"}
+          TEXT_EXTS = {
+              ".gd", ".tscn", ".tres", ".godot", ".cfg", ".py",
+              ".swift", ".m", ".mm", ".h", ".c", ".cpp", ".pbxproj", ".plist", ".yml", ".yaml"
+          }
 
-          cat build/errors.txt
+          ERR_RE = re.compile(
+              r"error|traceback|failed|exception|unable to read|reason:|missing|not found|exit code|invalid get index|nonexistent function|could not preload",
+              re.IGNORECASE,
+          )
+          CTX_RE = re.compile(r"^\s*(at:|File \"|in |Caused by:|->|from )", re.IGNORECASE)
+
+          FILE_PATH_RE = re.compile(
+              r"(?:res://|user://)?(?:[A-Za-z0-9_.\-]+/)*[A-Za-z0-9_.\-]+\.(?:gd|tscn|tres|glb|gltf|png|jpg|wav|ogg|mp3|py|swift|m|mm|h|c|cpp|pbxproj|plist|import|cfg|godot)"
+          )
+          SYMBOL_PATTERNS = [
+              re.compile(r"Invalid get index ['\"]([^'\"]+)['\"]"),
+              re.compile(r"Invalid set index ['\"]([^'\"]+)['\"]"),
+              re.compile(r"Nonexistent function ['\"]([^'\"]+)['\"]"),
+              re.compile(r"Identifier ['\"]([^'\"]+)['\"] not declared"),
+              re.compile(r"Cannot find member ['\"]([^'\"]+)['\"]"),
+              re.compile(r"Method/function failed: .*?::([A-Za-z_][A-Za-z0-9_]*)"),
+              re.compile(r"ModuleNotFoundError: No module named ['\"]([^'\"]+)['\"]"),
+              re.compile(r"AttributeError: .*? has no attribute ['\"]([^'\"]+)['\"]"),
+              re.compile(r"NameError: name ['\"]([^'\"]+)['\"] is not defined"),
+          ]
+
+          def norm_path(raw: str) -> str:
+              p = raw.strip().replace("\\", "/")
+              if p.startswith("res://"):
+                  p = p[len("res://"):]
+              if p.startswith("./"):
+                  p = p[2:]
+              return p
+
+          # Индексируем текстовые файлы проекта
+          project_files = []
+          file_contents = {}
+          for root, dirs, files in os.walk("."):
+              dirs[:] = [d for d in dirs if d not in IGNORE_DIRS]
+              for fname in files:
+                  full = os.path.normpath(os.path.join(root, fname)).replace("\\", "/")
+                  if full.startswith("./"):
+                      full = full[2:]
+                  project_files.append(full)
+                  ext = os.path.splitext(fname)[1].lower()
+                  if ext in TEXT_EXTS:
+                      try:
+                          if os.path.getsize(full) <= 512 * 1024:
+                              with open(full, "r", encoding="utf-8", errors="ignore") as f:
+                                  file_contents[full] = f.read()
+                      except OSError:
+                          pass
+
+          def find_references(target_path: str, max_hits: int = 8):
+              base = os.path.basename(target_path)
+              hits = []
+              for fpath, text in file_contents.items():
+                  if fpath == target_path:
+                      continue
+                  if target_path in text or (base and len(base) >= 4 and base in text):
+                      hits.append(fpath)
+                      if len(hits) >= max_hits:
+                          break
+              return hits
+
+          def find_symbol_usages(sym: str, max_hits: int = 10):
+              pat = re.compile(r"\b" + re.escape(sym) + r"\b")
+              defs = []
+              uses = []
+              def_pat = re.compile(
+                  r"^\s*(?:var|const|signal|func|class_name|def|class)\s+" + re.escape(sym) + r"\b",
+                  re.MULTILINE,
+              )
+              for fpath, text in file_contents.items():
+                  if not pat.search(text):
+                      continue
+                  if def_pat.search(text):
+                      defs.append(fpath)
+                  else:
+                      uses.append(fpath)
+              return defs[:max_hits], uses[:max_hits]
+
+          out = []
+          error_files = set()
+          error_symbols = set()
+          file_to_errors = defaultdict(list)
+
+          for log_path in LOG_FILES:
+              if not os.path.isfile(log_path):
+                  continue
+              out.append(f"=== {log_path} ===")
+              with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+                  lines = f.read().splitlines()
+
+              matched_indices = set()
+              for idx, line in enumerate(lines):
+                  if ERR_RE.search(line):
+                      matched_indices.add(idx)
+                      # Захватываем контекстные строки рядом с ошибкой
+                      for j in range(idx + 1, min(len(lines), idx + 3)):
+                          if CTX_RE.search(lines[j]) or FILE_PATH_RE.search(lines[j]):
+                              matched_indices.add(j)
+
+              if matched_indices:
+                  selected = sorted(matched_indices)[-60:]
+                  for idx in selected:
+                      line = lines[idx]
+                      out.append(line)
+                      paths_in_line = [norm_path(m) for m in FILE_PATH_RE.findall(line)]
+                      for p in paths_in_line:
+                          if p.startswith("build/") and p.endswith(".log"):
+                              continue
+                          error_files.add(p)
+                          if ERR_RE.search(line) and len(file_to_errors[p]) < 5:
+                              file_to_errors[p].append(f"[{os.path.basename(log_path)}] {line.strip()[:160]}")
+                      for sp in SYMBOL_PATTERNS:
+                          for sym in sp.findall(line):
+                              if sym and len(sym) >= 2:
+                                  error_symbols.add(sym)
+              else:
+                  out.append("(Ключевые слова ошибок не найдены, последние 40 строк лога:)")
+                  out.extend(lines[-40:])
+              out.append("")
+
+          # Секция зависимостей ошибок и файлов
+          out.append("=== Зависимости ошибок и файлов ===")
+          if not error_files and not error_symbols:
+              out.append("(Файлы и символы в строках ошибок не обнаружены)")
+          else:
+              if error_files:
+                  out.append("--- Файлы из ошибок и кто на них ссылается ---")
+                  for p in sorted(error_files)[:25]:
+                      exists = os.path.exists(p)
+                      if exists:
+                          sz = os.path.getsize(p)
+                          status = f"EXISTS ({sz} bytes)"
+                      else:
+                          status = "MISSING"
+                      out.append(f"* {p} [{status}]")
+                      for msg in file_to_errors.get(p, []):
+                          out.append(f"    error: {msg}")
+                      refs = find_references(p)
+                      if refs:
+                          out.append(f"    referenced by: {', '.join(refs)}")
+                      else:
+                          out.append("    referenced by: (не найдено)")
+                  out.append("")
+
+              if error_symbols:
+                  out.append("--- Символы/свойства из ошибок и где они определены/используются ---")
+                  for sym in sorted(error_symbols)[:20]:
+                      defs, uses = find_symbol_usages(sym)
+                      out.append(f"* {sym}")
+                      out.append(f"    defined in: {', '.join(defs) if defs else '(нигде не определено)'}")
+                      out.append(f"    used in: {', '.join(uses) if uses else '(не найдено)'}")
+                  out.append("")
+
+          out.append("=== models/ listing ===")
+          if os.path.isdir("models"):
+              entries = sorted(os.listdir("models"))
+              if entries:
+                  for e in entries:
+                      ep = os.path.join("models", e)
+                      try:
+                          out.append(f"  {e} ({os.path.getsize(ep)} bytes)")
+                      except OSError:
+                          out.append(f"  {e}")
+              else:
+                  out.append("(models/ empty)")
+          else:
+              out.append("(models/ missing)")
+          out.append("")
+
+          report = "\n".join(out)
+          with open("build/errors.txt", "w", encoding="utf-8") as f:
+              f.write(report)
+          print(report)
+          PYEOF
+
           echo "### 🚨 Ошибки и диагностика сборки" >> "$GITHUB_STEP_SUMMARY"
           printf '\x60\x60\x60text\n' >> "$GITHUB_STEP_SUMMARY"
           cat build/errors.txt >> "$GITHUB_STEP_SUMMARY"
@@ -308,3 +487,4 @@ jobs:
           body: "Indoor Karting POV — Blender .glb assets + RR3 HUD + Settings + Gyro/Slider controls (Godot 4.8)."
           prerelease: true
           files: build/iOS/KartPOV_Unsigned.ipa
+
