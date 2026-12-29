@@ -4,11 +4,13 @@ signal kart_hit(intensity: float)
 
 const FRONT_WHEEL_RADIUS: float = 0.135
 const REAR_WHEEL_RADIUS: float = 0.145
-const KINGPIN_L := Vector3(-0.422, 0.135, -0.700)
-const KINGPIN_R := Vector3(0.422, 0.135, -0.700)
-const REAR_WHEEL_POS_L := Vector3(-0.520, 0.145, 0.360)
-const REAR_WHEEL_POS_R := Vector3(0.520, 0.145, 0.360)
+const KINGPIN_L := Vector3(-0.422, 0.135, -0.520)
+const KINGPIN_R := Vector3(0.422, 0.135, -0.520)
+const REAR_WHEEL_POS_L := Vector3(-0.550, 0.145, 0.520)
+const REAR_WHEEL_POS_R := Vector3(0.550, 0.145, 0.520)
 const WHEEL_OFFSET_FROM_KP: float = 0.068
+const MAX_INNER_STEER_DEG: float = 27.5
+const MAX_OUTER_STEER_DEG: float = 21.0
 
 @export var driver_name: String = "AI Kart"
 @export var total_mass_kg: float = 228.0
@@ -121,9 +123,9 @@ func apply_collision_impulse(impulse_world: Vector3, hit_pos_world: Vector3) -> 
 func _build_collider() -> void:
 	var col := CollisionShape3D.new()
 	var shp := BoxShape3D.new()
-	shp.size = Vector3(1.32, 0.56, 1.84)
+	shp.size = Vector3(1.48, 0.56, 1.86)
 	col.shape = shp
-	col.position = Vector3(0.0, 0.268, -0.11)
+	col.position = Vector3(0.0, 0.28, 0.015)
 	add_child(col)
 
 
@@ -149,7 +151,7 @@ func _build_under_shadow() -> void:
 	qm.material = mat
 	var sh := MeshInstance3D.new()
 	sh.mesh = qm
-	sh.position = Vector3(0.0, 0.018, -0.11)
+	sh.position = Vector3(0.0, 0.018, 0.015)
 	sh.rotation.x = -PI * 0.5
 	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sh)
@@ -192,7 +194,7 @@ func _load_glb_tinted(path: String, tint: Color, apply_tint: bool = true) -> Nod
 
 
 func _build_visual_kart() -> void:
-	var body: Node3D = _load_glb_tinted(model_path, body_tint, false)
+	var body: Node3D = _load_glb_tinted(model_path, body_tint, true)
 	if body == null:
 		body = _load_glb_tinted(fallback_model_path, body_tint, true)
 	if body != null:
@@ -204,10 +206,14 @@ func _build_visual_kart() -> void:
 	var hub_l := Node3D.new()
 	hub_l.position = Vector3(-WHEEL_OFFSET_FROM_KP, 0.0, 0.0)
 	_front_pivot_l.add_child(hub_l)
+	var kn_l: Node3D = _load_glb_tinted("res://models/knuckle_left.glb", body_tint, false)
+	if kn_l != null:
+		hub_l.add_child(kn_l)
 	_front_spin_l = Node3D.new()
 	hub_l.add_child(_front_spin_l)
 	var wf_l: Node3D = _load_glb_tinted("res://models/kart_wheel.glb", body_tint, false)
 	if wf_l != null:
+		wf_l.rotation.y = PI
 		_front_spin_l.add_child(wf_l)
 
 	_front_pivot_r = Node3D.new()
@@ -216,6 +222,9 @@ func _build_visual_kart() -> void:
 	var hub_r := Node3D.new()
 	hub_r.position = Vector3(WHEEL_OFFSET_FROM_KP, 0.0, 0.0)
 	_front_pivot_r.add_child(hub_r)
+	var kn_r: Node3D = _load_glb_tinted("res://models/knuckle_right.glb", body_tint, false)
+	if kn_r != null:
+		hub_r.add_child(kn_r)
 	_front_spin_r = Node3D.new()
 	hub_r.add_child(_front_spin_r)
 	var wf_r: Node3D = _load_glb_tinted("res://models/kart_wheel.glb", body_tint, false)
@@ -227,6 +236,7 @@ func _build_visual_kart() -> void:
 	add_child(_rear_spin_l)
 	var wr_l: Node3D = _load_glb_tinted("res://models/kart_rear_wheel.glb", body_tint, false)
 	if wr_l != null:
+		wr_l.rotation.y = PI
 		_rear_spin_l.add_child(wr_l)
 
 	_rear_spin_r = Node3D.new()
@@ -488,11 +498,18 @@ func _resolve_collisions(pre_vel: Vector3) -> void:
 
 
 func _update_visuals(delta: float) -> void:
-	var yaw_front: float = -deg_to_rad(steer_input * 24.0)
+	var yaw_l: float
+	var yaw_r: float
+	if steer_input >= 0.0:
+		yaw_r = -deg_to_rad(steer_input * MAX_INNER_STEER_DEG)
+		yaw_l = -deg_to_rad(steer_input * MAX_OUTER_STEER_DEG)
+	else:
+		yaw_l = -deg_to_rad(steer_input * MAX_INNER_STEER_DEG)
+		yaw_r = -deg_to_rad(steer_input * MAX_OUTER_STEER_DEG)
 	if _front_pivot_l != null:
-		_front_pivot_l.rotation.y = yaw_front
+		_front_pivot_l.rotation.y = yaw_l
 	if _front_pivot_r != null:
-		_front_pivot_r.rotation.y = yaw_front
+		_front_pivot_r.rotation.y = yaw_r
 
 	if delta > 0.0:
 		var df: float = -current_forward_speed / FRONT_WHEEL_RADIUS * delta

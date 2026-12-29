@@ -2,8 +2,8 @@ extends Camera3D
 
 var kart: CharacterBody3D
 
-@export var base_fov: float = 74.0
-@export var max_speed_fov: float = 82.0
+@export var base_fov: float = 64.0
+@export var max_speed_fov: float = 71.0
 @export var fov_smooth: float = 5.5
 @export var tilt_multiplier: float = 3.2
 @export var pitch_g_multiplier: float = 2.4
@@ -28,7 +28,7 @@ var _impact_fov_punch: float = 0.0
 func _ready() -> void:
 	_initial_pos = position
 	_initial_rot = rotation
-	fov = clampf(base_fov, 60.0, 92.0)
+	fov = clampf(base_fov, 54.0, 84.0)
 	near = 0.04
 	far = 180.0
 	_ensure_kart_signals()
@@ -44,7 +44,7 @@ func reset_camera() -> void:
 	_time = 0.0
 	position = _initial_pos
 	rotation = _initial_rot
-	fov = clampf(base_fov, 60.0, 92.0)
+	fov = clampf(base_fov, 54.0, 84.0)
 
 
 func _ensure_kart_signals() -> void:
@@ -164,7 +164,7 @@ func _process(delta: float) -> void:
 
 	var smooth_fov: float = 1.0 - exp(-maxf(0.5, fov_smooth) * dt)
 	var target_fov: float = lerpf(base_fov, max_speed_fov, speed_ratio * speed_ratio * 0.65 + speed_ratio * 0.35) + _impact_fov_punch
-	fov = lerpf(fov, clampf(target_fov, 60.0, 92.0), smooth_fov)
+	fov = lerpf(fov, clampf(target_fov, 54.0, 84.0), smooth_fov)
 
 	var engine_buzz: float = shake_intensity * 0.30 * rpm_ratio
 	var road_shake: float = shake_intensity * speed_ratio

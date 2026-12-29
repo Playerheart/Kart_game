@@ -8,10 +8,10 @@ const STEER_COL_TOP := Vector3(0.0, 0.480, -0.290)
 const STEER_COL_PITCH_RAD: float = -0.710913 # atan2(-0.310, 0.360) = -40.732 deg
 const FRONT_WHEEL_RADIUS: float = 0.135
 const REAR_WHEEL_RADIUS: float = 0.145
-const KINGPIN_L := Vector3(-0.422, 0.135, -0.700)
-const KINGPIN_R := Vector3(0.422, 0.135, -0.700)
-const REAR_WHEEL_POS_L := Vector3(-0.520, 0.145, 0.360)
-const REAR_WHEEL_POS_R := Vector3(0.520, 0.145, 0.360)
+const KINGPIN_L := Vector3(-0.422, 0.135, -0.520)
+const KINGPIN_R := Vector3(0.422, 0.135, -0.520)
+const REAR_WHEEL_POS_L := Vector3(-0.550, 0.145, 0.520)
+const REAR_WHEEL_POS_R := Vector3(0.550, 0.145, 0.520)
 const WHEEL_OFFSET_FROM_KP: float = 0.068
 const KNUCKLE_BJ_IN_PIVOT_L := Vector3(0.002, 0.017, 0.085)
 const KNUCKLE_BJ_IN_PIVOT_R := Vector3(-0.002, 0.017, 0.085)
@@ -19,10 +19,10 @@ const PITMAN_EAR_L := Vector3(-0.030, -0.042, -0.455)
 const PITMAN_EAR_R := Vector3(0.030, -0.042, -0.455)
 const TIE_ROD_NOMINAL_LEN: float = 0.390
 
-const GRIP_OFFSET_L := Vector3(-0.165, 0.005, 0.008)
-const GRIP_OFFSET_R := Vector3(0.165, 0.005, 0.008)
-const WRIST_MARKER_L := Vector3(-0.018, -0.004, 0.082)
-const WRIST_MARKER_R := Vector3(0.018, -0.004, 0.082)
+const GRIP_OFFSET_L := Vector3(-0.165, 0.000, 0.122)
+const GRIP_OFFSET_R := Vector3(0.165, 0.000, 0.122)
+const WRIST_MARKER_L := Vector3(0.0, 0.0, 0.008)
+const WRIST_MARKER_R := Vector3(0.0, 0.0, 0.008)
 
 const GAS_HINGE := Vector3(0.165, 0.085, -0.845)
 const BRAKE_HINGE := Vector3(-0.165, 0.085, -0.845)
@@ -374,6 +374,7 @@ func _build_cockpit_from_blender() -> void:
 	left_hub_offset.add_child(_front_spin_l)
 	var wl_f: Node3D = _load_glb("res://models/kart_wheel.glb")
 	if wl_f != null:
+		wl_f.rotation.y = PI
 		_front_spin_l.add_child(wl_f)
 
 	_front_pivot_r = Node3D.new()
@@ -397,6 +398,7 @@ func _build_cockpit_from_blender() -> void:
 	add_child(_rear_spin_l)
 	var wl_r: Node3D = _load_glb("res://models/kart_rear_wheel.glb")
 	if wl_r != null:
+		wl_r.rotation.y = PI
 		_rear_spin_l.add_child(wl_r)
 
 	_rear_spin_r = Node3D.new()
@@ -572,8 +574,8 @@ func _update_driver_ik(delta: float) -> void:
 
 	var reach_l: float = clampf(-l_wrist.z - 0.19, 0.0, 0.065)
 	var reach_r: float = clampf(-r_wrist.z - 0.19, 0.0, 0.065)
-	var l_shoulder: Vector3 = Vector3(-0.225 + sway_x, 0.520, 0.115 + sway_z - reach_l * 0.40)
-	var r_shoulder: Vector3 = Vector3(0.225 + sway_x, 0.520, 0.115 + sway_z - reach_r * 0.40)
+	var l_shoulder: Vector3 = Vector3(-0.185 + sway_x, 0.425, -0.016 + sway_z - reach_l * 0.40)
+	var r_shoulder: Vector3 = Vector3(0.185 + sway_x, 0.425, -0.016 + sway_z - reach_r * 0.40)
 
 	var l_high: float = clampf((l_wrist.y - 0.50) * 4.5, 0.0, 1.0)
 	var r_high: float = clampf((r_wrist.y - 0.50) * 4.5, 0.0, 1.0)
@@ -613,8 +615,8 @@ func _update_driver_ik(delta: float) -> void:
 	if _brake_pedal != null:
 		_brake_pedal.rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESS_DEG, _brake_smooth))
 
-	var l_hip: Vector3 = Vector3(-0.112 + sway_x * 0.5, 0.195, 0.025 + sway_z * 0.4)
-	var r_hip: Vector3 = Vector3(0.112 + sway_x * 0.5, 0.195, 0.025 + sway_z * 0.4)
+	var l_hip: Vector3 = Vector3(-0.105 + sway_x * 0.5, 0.035, 0.010 + sway_z * 0.4)
+	var r_hip: Vector3 = Vector3(0.105 + sway_x * 0.5, 0.035, 0.010 + sway_z * 0.4)
 
 	var l_ankle: Vector3 = _place_foot_on_pedal(_l_foot, _brake_pedal, BRAKE_CONTACT_LOCAL, _brake_smooth, deg_to_rad(6.0))
 	var r_ankle: Vector3 = _place_foot_on_pedal(_r_foot, _gas_pedal, GAS_CONTACT_LOCAL, _throttle_smooth, deg_to_rad(-6.0))
@@ -647,14 +649,14 @@ func _build_steering_dash_telemetry() -> void:
 	if _steering_wheel == null:
 		return
 	var dash_root := Node3D.new()
-	dash_root.position = Vector3(0.0, 0.033, 0.0365)
+	dash_root.position = Vector3(0.0, 0.038, 0.0345)
 	_steering_wheel.add_child(dash_root)
 
 	_rpm_led_mats.clear()
 	for i in range(10):
 		var led := MeshInstance3D.new()
 		var qm := QuadMesh.new()
-		qm.size = Vector2(0.0086, 0.0056)
+		qm.size = Vector2(0.0076, 0.0046)
 		var lm := StandardMaterial3D.new()
 		lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		lm.albedo_color = Color(0.06, 0.12, 0.18)
@@ -662,35 +664,35 @@ func _build_steering_dash_telemetry() -> void:
 		lm.emission_energy_multiplier = 2.6
 		qm.material = lm
 		led.mesh = qm
-		led.position = Vector3(-0.049 + float(i) * 0.0109, 0.0255, 0.0)
+		led.position = Vector3(-0.045 + float(i) * 0.010, 0.0305, 0.0045)
 		dash_root.add_child(led)
 		_rpm_led_mats.append(lm)
 
 	_dash_speed_label = Label3D.new()
-	_dash_speed_label.position = Vector3(0.0, 0.004, 0.001)
+	_dash_speed_label.position = Vector3(0.0, 0.006, 0.001)
 	_dash_speed_label.text = "00"
-	_dash_speed_label.font_size = 78
-	_dash_speed_label.pixel_size = 0.00042
+	_dash_speed_label.font_size = 74
+	_dash_speed_label.pixel_size = 0.00040
 	_dash_speed_label.modulate = Color(0.03, 0.08, 0.13)
 	_dash_speed_label.outline_size = 0
 	_dash_speed_label.double_sided = false
 	dash_root.add_child(_dash_speed_label)
 
 	var kmh_sub := Label3D.new()
-	kmh_sub.position = Vector3(0.0, -0.012, 0.001)
+	kmh_sub.position = Vector3(0.0, -0.009, 0.001)
 	kmh_sub.text = "KM/H"
-	kmh_sub.font_size = 24
-	kmh_sub.pixel_size = 0.00032
+	kmh_sub.font_size = 22
+	kmh_sub.pixel_size = 0.00030
 	kmh_sub.modulate = Color(0.04, 0.14, 0.21)
 	kmh_sub.outline_size = 0
 	kmh_sub.double_sided = false
 	dash_root.add_child(kmh_sub)
 
 	_dash_lap_label = Label3D.new()
-	_dash_lap_label.position = Vector3(-0.032, -0.024, 0.001)
+	_dash_lap_label.position = Vector3(-0.028, -0.0185, 0.001)
 	_dash_lap_label.text = "00:00.00"
-	_dash_lap_label.font_size = 28
-	_dash_lap_label.pixel_size = 0.00028
+	_dash_lap_label.font_size = 26
+	_dash_lap_label.pixel_size = 0.00026
 	_dash_lap_label.modulate = Color(0.03, 0.09, 0.14)
 	_dash_lap_label.outline_size = 0
 	_dash_lap_label.double_sided = false
@@ -701,17 +703,17 @@ func _build_steering_dash_telemetry() -> void:
 	_dash_delta_mat.albedo_color = Color(0.08, 0.18, 0.25)
 	var d_bg := MeshInstance3D.new()
 	var dq := QuadMesh.new()
-	dq.size = Vector2(0.038, 0.014)
+	dq.size = Vector2(0.034, 0.011)
 	dq.material = _dash_delta_mat
 	d_bg.mesh = dq
-	d_bg.position = Vector3(0.036, -0.024, 0.0005)
+	d_bg.position = Vector3(0.032, -0.0185, 0.0005)
 	dash_root.add_child(d_bg)
 
 	_dash_delta_label = Label3D.new()
-	_dash_delta_label.position = Vector3(0.036, -0.024, 0.0015)
+	_dash_delta_label.position = Vector3(0.032, -0.0185, 0.0015)
 	_dash_delta_label.text = "0.00"
-	_dash_delta_label.font_size = 26
-	_dash_delta_label.pixel_size = 0.00028
+	_dash_delta_label.font_size = 24
+	_dash_delta_label.pixel_size = 0.00026
 	_dash_delta_label.modulate = Color(0.95, 0.98, 1.0)
 	_dash_delta_label.outline_size = 0
 	_dash_delta_label.double_sided = false

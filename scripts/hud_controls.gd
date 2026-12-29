@@ -1073,7 +1073,8 @@ func _on_pedal_input(ev: InputEvent, is_gas: bool) -> void:
 					_brake_touch_id = st.index
 				else:
 					return
-			kart.set(prop, 1.0)
+			if kart != null:
+				kart.set(prop, 1.0)
 			pad.add_theme_stylebox_override("panel", active_sb)
 		else:
 			if _edit_mode and st.index == _drag_touch_id:
@@ -1109,7 +1110,8 @@ func _on_pedal_input(ev: InputEvent, is_gas: bool) -> void:
 					_brake_touch_id = MOUSE_POINTER_ID
 				else:
 					return
-			kart.set(prop, 1.0)
+			if kart != null:
+				kart.set(prop, 1.0)
 			pad.add_theme_stylebox_override("panel", active_sb)
 		else:
 			if _edit_mode and _drag_touch_id == MOUSE_POINTER_ID:

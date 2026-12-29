@@ -29,7 +29,7 @@ const TRACK_WIDTH := 7.6
 const HALF_W := TRACK_WIDTH * 0.5
 const SAMPLES_PER_SEG := 14
 const WALL_HEIGHT := 7.4
-const REAR_HALF_TRACK := 0.520
+const REAR_HALF_TRACK := 0.550
 
 var lap_timer: Node
 var sampled_points: Array[Vector3] = []
@@ -170,7 +170,8 @@ func _make_concrete_pbr() -> StandardMaterial3D:
 
 	var alb := noise.duplicate()
 	alb.convert(Image.FORMAT_RGBA8)
-	var seam_col := Color(0.18, 0.19, 0.21, 1.0)
+	alb.adjust_bcs(1.22, 0.42, 1.0)
+	var seam_col := Color(0.22, 0.23, 0.25, 1.0)
 	alb.fill_rect(Rect2i(0, 0, 512, 3), seam_col)
 	alb.fill_rect(Rect2i(0, 256, 512, 3), seam_col)
 	alb.fill_rect(Rect2i(0, 0, 3, 512), seam_col)
@@ -183,52 +184,55 @@ func _make_concrete_pbr() -> StandardMaterial3D:
 	bump.fill_rect(Rect2i(0, 256, 512, 3), Color(0.05, 0.05, 0.05))
 	bump.fill_rect(Rect2i(0, 0, 3, 512), Color(0.05, 0.05, 0.05))
 	bump.fill_rect(Rect2i(256, 0, 3, 512), Color(0.05, 0.05, 0.05))
-	bump.bump_map_to_normal_map(2.2)
+	bump.bump_map_to_normal_map(1.4)
 	bump.generate_mipmaps()
 
+	rough_noise.adjust_bcs(1.20, 0.35, 1.0)
 	rough_noise.generate_mipmaps()
 
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.50, 0.52, 0.56)
+	mat.albedo_color = Color(0.46, 0.48, 0.52)
 	mat.albedo_texture = ImageTexture.create_from_image(alb)
 	mat.normal_enabled = true
 	mat.normal_texture = ImageTexture.create_from_image(bump)
-	mat.normal_scale = 0.85
-	mat.roughness = 0.56
+	mat.normal_scale = 0.42
+	mat.roughness = 0.78
 	mat.roughness_texture = ImageTexture.create_from_image(rough_noise)
 	mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	mat.metallic = 0.14
+	mat.metallic = 0.02
 	mat.uv1_scale = Vector3(12, 14, 1)
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return mat
 
 
 func _make_asphalt_pbr() -> StandardMaterial3D:
-	var grain := _make_noise_image(512, 0.16, 4, 108)
-	var rough := _make_noise_image(512, 0.036, 3, 211)
+	var grain := _make_noise_image(512, 0.22, 3, 108)
+	var rough := _make_noise_image(512, 0.032, 3, 211)
 
 	var alb := grain.duplicate()
 	alb.convert(Image.FORMAT_RGBA8)
+	alb.adjust_bcs(1.36, 0.30, 1.0)
 	alb.generate_mipmaps()
 
 	var bump := grain.duplicate()
 	bump.convert(Image.FORMAT_RGB8)
-	bump.bump_map_to_normal_map(3.8)
+	bump.bump_map_to_normal_map(1.35)
 	bump.generate_mipmaps()
 
+	rough.adjust_bcs(1.24, 0.36, 1.0)
 	rough.generate_mipmaps()
 
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.68, 0.70, 0.74)
+	mat.albedo_color = Color(0.56, 0.58, 0.62)
 	mat.vertex_color_use_as_albedo = true
 	mat.albedo_texture = ImageTexture.create_from_image(alb)
 	mat.normal_enabled = true
 	mat.normal_texture = ImageTexture.create_from_image(bump)
-	mat.normal_scale = 0.78
-	mat.roughness = 0.52
+	mat.normal_scale = 0.36
+	mat.roughness = 0.74
 	mat.roughness_texture = ImageTexture.create_from_image(rough)
 	mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
-	mat.metallic = 0.16
+	mat.metallic = 0.02
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return mat
@@ -250,7 +254,7 @@ func _make_corrugated_wall_pbr() -> StandardMaterial3D:
 		alb.fill_rect(Rect2i(0, row, 512, 4), Color(0.32, 0.33, 0.35, 1.0))
 		bump.fill_rect(Rect2i(0, row, 512, 4), Color(0.10, 0.10, 0.10))
 
-	bump.bump_map_to_normal_map(4.2)
+	bump.bump_map_to_normal_map(3.0)
 	bump.generate_mipmaps()
 	alb.generate_mipmaps()
 
@@ -258,9 +262,9 @@ func _make_corrugated_wall_pbr() -> StandardMaterial3D:
 	mat.albedo_texture = ImageTexture.create_from_image(alb)
 	mat.normal_enabled = true
 	mat.normal_texture = ImageTexture.create_from_image(bump)
-	mat.normal_scale = 1.0
-	mat.metallic = 0.32
-	mat.roughness = 0.54
+	mat.normal_scale = 0.68
+	mat.metallic = 0.24
+	mat.roughness = 0.58
 	mat.uv1_scale = Vector3(12, 2, 1)
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return mat
@@ -274,19 +278,19 @@ func _make_barrier_pbr() -> StandardMaterial3D:
 		bump.fill_rect(Rect2i(col + 10, 28, 12, 200), Color(0.84, 0.84, 0.84))
 	bump.fill_rect(Rect2i(0, 0, 256, 26), Color(0.92, 0.92, 0.92))
 	bump.fill_rect(Rect2i(0, 224, 256, 32), Color(0.28, 0.28, 0.28))
-	bump.bump_map_to_normal_map(3.2)
+	bump.bump_map_to_normal_map(2.2)
 	bump.generate_mipmaps()
 
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.normal_enabled = true
 	mat.normal_texture = ImageTexture.create_from_image(bump)
-	mat.normal_scale = 0.92
-	mat.roughness = 0.36
-	mat.metallic = 0.08
+	mat.normal_scale = 0.58
+	mat.roughness = 0.44
+	mat.metallic = 0.02
 	mat.clearcoat_enabled = true
-	mat.clearcoat = 0.42
-	mat.clearcoat_roughness = 0.22
+	mat.clearcoat = 0.30
+	mat.clearcoat_roughness = 0.26
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return mat
@@ -1332,7 +1336,7 @@ func _add_contact_shadows(transforms: Array[Transform3D], radius: float) -> void
 
 
 func _build_props_multimesh() -> void:
-	var barrel_mesh: Mesh = _extract_glb_mesh("res://models/track_barrel.glb")
+	var barrel_mesh: Mesh = _extract_glb_mesh("res://models/barrier_barrel.glb")
 	if barrel_mesh != null:
 		var barrel_transforms: Array[Transform3D] = []
 		for z in range(18, -22, -2):

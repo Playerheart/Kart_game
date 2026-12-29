@@ -54,7 +54,7 @@ func _ready() -> void:
 	probe.box_projection = true
 	probe.interior = true
 	probe.enable_shadows = false
-	probe.intensity = 1.25
+	probe.intensity = 0.72
 	probe.max_distance = 120.0
 	probe.ambient_mode = ReflectionProbe.AMBIENT_ENVIRONMENT
 	probe.update_mode = ReflectionProbe.UPDATE_ONCE
@@ -67,12 +67,12 @@ func _ready() -> void:
 	_kart.position = PLAYER_START_POS
 	add_child(_kart)
 
-	# 5. Единственная POV-камера (на уровне шлема, согласована с base_fov = 74°)
+	# 5. Единственная POV-камера (на уровне шлема, согласована с base_fov = 64°)
 	_cam = POVCameraScript.new()
 	_cam.name = "POVCamera"
 	_cam.set("kart", _kart)
-	_cam.position = Vector3(0.0, 0.88, 0.22)
-	_cam.rotation = Vector3(deg_to_rad(-16.5), 0.0, 0.0)
+	_cam.position = Vector3(0.0, 0.85, 0.10)
+	_cam.rotation = Vector3(deg_to_rad(-14.5), 0.0, 0.0)
 	_cam.current = true
 	_kart.add_child(_cam)
 
@@ -242,22 +242,27 @@ func _setup_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = _build_hall_hdr_sky()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.80
-	env.ambient_light_energy = 0.72
+	env.ambient_light_sky_contribution = 0.68
+	env.ambient_light_energy = 0.58
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.12
-	env.tonemap_white = 1.80
+	env.tonemap_exposure = 1.08
+	env.tonemap_white = 2.0
 
 	env.glow_enabled = true
-	env.glow_intensity = 0.30
-	env.glow_bloom = 0.08
-	env.glow_hdr_threshold = 1.35
+	env.glow_intensity = 0.24
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 1.45
+
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.02
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.08
 
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.16, 0.175, 0.20)
-	env.fog_density = 0.0040
+	env.fog_light_color = Color(0.12, 0.14, 0.17)
+	env.fog_density = 0.0028
 
 	var we := WorldEnvironment.new()
 	we.name = "WorldEnvironment"
@@ -268,12 +273,12 @@ func _setup_environment() -> void:
 	var overhead := DirectionalLight3D.new()
 	overhead.name = "HallKeyLight"
 	overhead.rotation = Vector3(deg_to_rad(-62.0), deg_to_rad(28.0), 0.0)
-	overhead.light_color = Color(0.98, 0.97, 0.95)
-	overhead.light_energy = 1.28
+	overhead.light_color = Color(0.99, 0.98, 0.96)
+	overhead.light_energy = 1.45
 	overhead.shadow_enabled = true
-	overhead.shadow_opacity = 0.52
-	overhead.shadow_bias = 0.025
-	overhead.shadow_normal_bias = 0.85
+	overhead.shadow_opacity = 0.65
+	overhead.shadow_bias = 0.02
+	overhead.shadow_normal_bias = 0.75
 	overhead.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	overhead.directional_shadow_split_1 = 0.14
 	overhead.directional_shadow_max_distance = 56.0
@@ -285,6 +290,6 @@ func _setup_environment() -> void:
 	fill.name = "HallFillLight"
 	fill.rotation = Vector3(deg_to_rad(-42.0), deg_to_rad(-148.0), 0.0)
 	fill.light_color = Color(0.84, 0.89, 0.98)
-	fill.light_energy = 0.34
+	fill.light_energy = 0.30
 	fill.shadow_enabled = false
 	add_child(fill)

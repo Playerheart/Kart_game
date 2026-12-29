@@ -49,15 +49,19 @@ func _ready() -> void:
 
 
 func _connect_kart_signals() -> void:
-	if kart != null and is_instance_valid(kart) and kart.has_signal("wall_hit"):
-		if not kart.is_connected("wall_hit", _on_wall_hit):
+	if kart != null and is_instance_valid(kart):
+		if kart.has_signal("wall_hit") and not kart.is_connected("wall_hit", _on_wall_hit):
 			kart.connect("wall_hit", _on_wall_hit)
+		if kart.has_signal("kart_hit") and not kart.is_connected("kart_hit", _on_wall_hit):
+			kart.connect("kart_hit", _on_wall_hit)
 
 
 func _disconnect_kart_signals() -> void:
-	if kart != null and is_instance_valid(kart) and kart.has_signal("wall_hit"):
-		if kart.is_connected("wall_hit", _on_wall_hit):
+	if kart != null and is_instance_valid(kart):
+		if kart.has_signal("wall_hit") and kart.is_connected("wall_hit", _on_wall_hit):
 			kart.disconnect("wall_hit", _on_wall_hit)
+		if kart.has_signal("kart_hit") and kart.is_connected("kart_hit", _on_wall_hit):
+			kart.disconnect("kart_hit", _on_wall_hit)
 
 
 func _notification(what: int) -> void:
