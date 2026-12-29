@@ -21,8 +21,10 @@ const TIE_ROD_NOMINAL_LEN: float = 0.390
 
 const GRIP_OFFSET_L := Vector3(-0.165, 0.000, 0.122)
 const GRIP_OFFSET_R := Vector3(0.165, 0.000, 0.122)
+const GRIP_PLANE_ANGLE_DEG: float = 25.0
 const WRIST_MARKER_L := Vector3(0.0, 0.0, 0.008)
 const WRIST_MARKER_R := Vector3(0.0, 0.0, 0.008)
+const WRIST_JOINT_RADIUS: float = 0.036
 
 const GAS_HINGE := Vector3(0.165, 0.085, -0.845)
 const BRAKE_HINGE := Vector3(-0.165, 0.085, -0.845)
@@ -44,9 +46,9 @@ const SHIN_LEN: float = 0.410
 
 # --- Физика прокатного карта (Sodi RT10 / Honda GX270 + пилот 75 кг) ---
 @export var total_mass_kg: float = 228.0
-@export var max_speed: float = 18.8              # ~67.7 км/ч
-@export var drivetrain_boost: float = 1.85       # 1.0 = чистая тяга 270cc; 1.85 = баланс для коротких крытых трасс
-@export var engine_peak_torque_nm: float = 19.1  # GX270 пик при 2500 об/мин
+@export var max_speed: float = 18.8 # ~67.7 км/ч
+@export var drivetrain_boost: float = 1.85 # 1.0 = чистая тяга 270cc; 1.85 = баланс для коротких крытых трасс
+@export var engine_peak_torque_nm: float = 19.1 # GX270 пик при 2500 об/мин
 @export var engine_idle_rpm: float = 1400.0
 @export var engine_max_rpm: float = 3850.0
 @export var clutch_engage_rpm: float = 1900.0
@@ -54,9 +56,9 @@ const SHIN_LEN: float = 0.410
 @export var wheelbase_m: float = 1.06
 @export var cg_height_m: float = 0.26
 @export var front_weight_fraction: float = 0.42
-@export var tire_mu: float = 1.15                # Прогретый слик на прорезиненном полу
+@export var tire_mu: float = 1.15 # Прогретый слик на прорезиненном полу
 @export var rolling_resistance_coeff: float = 0.018
-@export var aero_drag_factor: float = 0.31       # 0.5 * rho * CdA
+@export var aero_drag_factor: float = 0.31 # 0.5 * rho * CdA
 @export var steering_speed: float = 2.55
 @export var lateral_grip: float = 7.6
 @export var max_wheel_angle_deg: float = 92.0
@@ -105,6 +107,8 @@ var _r_pole_smooth := Vector3(0.88, -0.32, 0.22)
 # --- Узлы рига ---
 var _wheel_mount: Node3D
 var _steering_wheel: Node3D
+var _left_grip: Node3D
+var _right_grip: Node3D
 var _front_pivot_l: Node3D
 var _front_pivot_r: Node3D
 var _front_spin_l: Node3D
@@ -119,8 +123,10 @@ var _brake_pedal: Node3D
 var _driver_torso: Node3D
 var _l_upper_arm: Node3D
 var _l_forearm: Node3D
+var _l_wrist_joint: MeshInstance3D
 var _r_upper_arm: Node3D
 var _r_forearm: Node3D
+var _r_wrist_joint: MeshInstance3D
 var _l_thigh: Node3D
 var _l_shin: Node3D
 var _l_foot: Node3D
@@ -355,6 +361,29 @@ func _load_glb(path: String) -> Node3D:
 	return null
 
 
+func _create_wrist_joint_mesh() -> MeshInstance3D:
+	var sphere := SphereMesh.new()
+	sphere.radius = WRIST_JOINT_RADIUS
+	sphere.height = WRIST_JOINT_RADIUS * 2.0
+	sphere.radial_segments = 16
+	sphere.rings = 10
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.12, 0.13, 0.15)
+	mat.roughness = 0.78
+	mat.metallic = 0.02
+	_apply_fallback_normal(mat, _fabric_normal_tex, 0.32)
+	mat.rim_enabled = true
+	mat.rim = 0.20
+	mat.rim_tint = 0.22
+	sphere.material = mat
+
+	var joint := MeshInstance3D.new()
+	joint.mesh = sphere
+	joint.scale = Vector3(1.02, 0.88, 1.12)
+	return joint
+
+
 func _build_cockpit_from_blender() -> void:
 	var chassis: Node3D = _load_glb("res://models/kart_chassis.glb")
 	if chassis != null:
@@ -424,19 +453,23 @@ func _build_cockpit_from_blender() -> void:
 	if col != null:
 		_steering_wheel.add_child(col)
 
-	var left_grip := Node3D.new()
-	left_grip.position = GRIP_OFFSET_L
-	_steering_wheel.add_child(left_grip)
+	var grip_angle_rad: float = deg_to_rad(GRIP_PLANE_ANGLE_DEG)
+
+	_left_grip = Node3D.new()
+	_left_grip.position = GRIP_OFFSET_L
+	_left_grip.rotation.y = grip_angle_rad
+	_steering_wheel.add_child(_left_grip)
 	var lg: Node3D = _load_glb("res://models/driver_glove_l.glb")
 	if lg != null:
-		left_grip.add_child(lg)
+		_left_grip.add_child(lg)
 
-	var right_grip := Node3D.new()
-	right_grip.position = GRIP_OFFSET_R
-	_steering_wheel.add_child(right_grip)
+	_right_grip = Node3D.new()
+	_right_grip.position = GRIP_OFFSET_R
+	_right_grip.rotation.y = -grip_angle_rad
+	_steering_wheel.add_child(_right_grip)
 	var rg: Node3D = _load_glb("res://models/driver_glove_r.glb")
 	if rg != null:
-		right_grip.add_child(rg)
+		_right_grip.add_child(rg)
 
 	_tie_rod_l = _load_glb("res://models/tie_rod.glb")
 	if _tie_rod_l != null:
@@ -472,6 +505,9 @@ func _build_driver_rig() -> void:
 	_r_upper_arm = _load_glb("res://models/driver_upper_arm.glb")
 	_r_forearm = _load_glb("res://models/driver_forearm.glb")
 
+	_l_wrist_joint = _create_wrist_joint_mesh()
+	_r_wrist_joint = _create_wrist_joint_mesh()
+
 	_l_thigh = _load_glb("res://models/driver_thigh.glb")
 	_l_shin = _load_glb("res://models/driver_calf.glb")
 	_l_foot = _load_glb("res://models/driver_shoe_l.glb")
@@ -480,7 +516,7 @@ func _build_driver_rig() -> void:
 	_r_foot = _load_glb("res://models/driver_shoe_r.glb")
 
 	for part in [
-		_l_upper_arm, _l_forearm, _r_upper_arm, _r_forearm,
+		_l_upper_arm, _l_forearm, _l_wrist_joint, _r_upper_arm, _r_forearm, _r_wrist_joint,
 		_l_thigh, _l_shin, _l_foot, _r_thigh, _r_shin, _r_foot,
 	]:
 		if part != null:
@@ -498,8 +534,8 @@ func _solve_two_bone_ik(root: Vector3, target: Vector3, len_a: float, len_b: flo
 	var bend_dir: Vector3 = pole_hint - dir * pole_hint.dot(dir)
 	if bend_dir.length_squared() < 0.0001:
 		bend_dir = Vector3.UP.cross(dir)
-		if bend_dir.length_squared() < 0.0001:
-			bend_dir = Vector3.RIGHT.cross(dir)
+	if bend_dir.length_squared() < 0.0001:
+		bend_dir = Vector3.RIGHT.cross(dir)
 	bend_dir = bend_dir.normalized()
 
 	var cos_angle: float = clampf((len_a * len_a + dist * dist - len_b * len_b) / (2.0 * len_a * dist), -1.0, 1.0)
@@ -529,6 +565,16 @@ func _place_limb_segment(seg: Node3D, a: Vector3, b: Vector3, pole_up: Vector3, 
 		Basis(x_axis, y_axis, z_axis * (length / rest_len)),
 		a
 	)
+
+
+func _place_wrist_joint(joint: MeshInstance3D, wrist_pos: Vector3, forearm_node: Node3D, grip_basis: Basis) -> void:
+	if joint == null:
+		return
+	var blend_basis: Basis = grip_basis.orthonormalized()
+	if forearm_node != null:
+		var fa_basis: Basis = forearm_node.transform.basis.orthonormalized()
+		blend_basis = fa_basis.slerp(blend_basis, 0.5).orthonormalized()
+	joint.transform = Transform3D(blend_basis.scaled(Vector3(1.02, 0.88, 1.12)), wrist_pos)
 
 
 func _place_tie_rod(rod: Node3D, p_a: Vector3, p_b: Vector3) -> void:
@@ -569,8 +615,10 @@ func _update_driver_ik(delta: float) -> void:
 		_driver_torso.rotation.z = clampf(lateral_g * 0.045, -0.06, 0.06)
 
 	var col_xform: Transform3D = _wheel_mount.transform * _steering_wheel.transform
-	var l_wrist: Vector3 = col_xform * (GRIP_OFFSET_L + WRIST_MARKER_L)
-	var r_wrist: Vector3 = col_xform * (GRIP_OFFSET_R + WRIST_MARKER_R)
+	var l_grip_xform: Transform3D = col_xform * _left_grip.transform if _left_grip != null else col_xform.translated_local(GRIP_OFFSET_L)
+	var r_grip_xform: Transform3D = col_xform * _right_grip.transform if _right_grip != null else col_xform.translated_local(GRIP_OFFSET_R)
+	var l_wrist: Vector3 = l_grip_xform * WRIST_MARKER_L
+	var r_wrist: Vector3 = r_grip_xform * WRIST_MARKER_R
 
 	var reach_l: float = clampf(-l_wrist.z - 0.19, 0.0, 0.065)
 	var reach_r: float = clampf(-r_wrist.z - 0.19, 0.0, 0.065)
@@ -609,6 +657,9 @@ func _update_driver_ik(delta: float) -> void:
 	_place_limb_segment(_l_forearm, l_elbow, l_wrist, l_forearm_up, FOREARM_LEN)
 	_place_limb_segment(_r_upper_arm, r_shoulder, r_elbow, r_upper_up, UPPER_ARM_LEN)
 	_place_limb_segment(_r_forearm, r_elbow, r_wrist, r_forearm_up, FOREARM_LEN)
+
+	_place_wrist_joint(_l_wrist_joint, l_wrist, _l_forearm, l_grip_xform.basis)
+	_place_wrist_joint(_r_wrist_joint, r_wrist, _r_forearm, r_grip_xform.basis)
 
 	if _gas_pedal != null:
 		_gas_pedal.rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESS_DEG, _throttle_smooth))
