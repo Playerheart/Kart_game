@@ -15,9 +15,10 @@ const REAR_WHEEL_POS_R := Vector3(0.550, 0.145, 0.520)
 const WHEEL_OFFSET_FROM_KP: float = 0.068
 const KNUCKLE_BJ_IN_PIVOT_L := Vector3(0.002, 0.017, 0.085)
 const KNUCKLE_BJ_IN_PIVOT_R := Vector3(-0.002, 0.017, 0.085)
-const PITMAN_EAR_L := Vector3(-0.030, -0.042, -0.300)
-const PITMAN_EAR_R := Vector3(0.030, -0.042, -0.300)
-const TIE_ROD_NOMINAL_LEN: float = 0.485
+# В мировых координатах карта при угле колонки -30 deg: (±0.030, 0.152, -0.435) — в одной плоскости с пальцами кулаков
+const PITMAN_EAR_L := Vector3(-0.030, -0.275, -0.130)
+const PITMAN_EAR_R := Vector3(0.030, -0.275, -0.130)
+const TIE_ROD_NOMINAL_LEN: float = 0.390
 
 const GRIP_OFFSET_L := Vector3(-0.165, 0.000, 0.008) # Хват 9 часов
 const GRIP_OFFSET_R := Vector3(0.165, 0.000, 0.008)  # Хват 3 часа
@@ -555,8 +556,13 @@ func _place_limb_segment(seg: Node3D, a: Vector3, b: Vector3, pole_up: Vector3, 
 	)
 
 
-func _compute_glove_basis(forearm_dir: Vector3, wheel_up: Vector3, is_left: bool, turn_amount: float) -> Basis:
-	var z_axis: Vector3 = -forearm_dir.normalized()
+func _compute_glove_basis(forearm_dir: Vector3, wheel_up: Vector3, wheel_normal: Vector3, is_left: bool, turn_amount: float) -> Basis:
+	var dir_arm: Vector3 = forearm_dir.normalized()
+	# Плавающее выравнивание кисти вдоль плоскости обода без изменения позиции запястья/предплечья
+	var rim_forward: Vector3 = -wheel_normal.normalized()
+	var grip_dir: Vector3 = dir_arm.lerp(rim_forward, 0.42).normalized()
+	var z_axis: Vector3 = -grip_dir
+
 	var y_ref: Vector3 = wheel_up - z_axis * wheel_up.dot(z_axis)
 	if y_ref.length_squared() < 0.0025:
 		y_ref = Vector3.UP - z_axis * Vector3.UP.dot(z_axis)
@@ -568,8 +574,8 @@ func _compute_glove_basis(forearm_dir: Vector3, wheel_up: Vector3, is_left: bool
 	var y_axis: Vector3 = z_axis.cross(x_axis).normalized()
 	var b := Basis(x_axis, y_axis, z_axis)
 
-	var flex_pitch: float = deg_to_rad(turn_amount * 8.0)
-	var deviation_yaw: float = deg_to_rad(turn_amount * (-5.0 if is_left else 5.0))
+	var flex_pitch: float = deg_to_rad(turn_amount * 5.0)
+	var deviation_yaw: float = deg_to_rad(turn_amount * (-3.5 if is_left else 3.5))
 	return (b * Basis.from_euler(Vector3(flex_pitch, deviation_yaw, 0.0))).orthonormalized()
 
 
@@ -625,6 +631,7 @@ func _update_driver_ik(delta: float) -> void:
 	var l_rim: Vector3 = col_xform * GRIP_OFFSET_L
 	var r_rim: Vector3 = col_xform * GRIP_OFFSET_R
 	var wheel_up: Vector3 = col_xform.basis.y.normalized()
+	var wheel_normal: Vector3 = col_xform.basis.z.normalized()
 
 	var l_turn: float = clampf(steer_input, -1.0, 1.0)
 	var r_turn: float = clampf(-steer_input, -1.0, 1.0)
@@ -693,8 +700,8 @@ func _update_driver_ik(delta: float) -> void:
 	_place_limb_segment(_r_upper_arm, r_shoulder, r_elbow, r_upper_up, UPPER_ARM_LEN)
 	_place_limb_segment(_r_forearm, r_elbow, r_wrist, r_forearm_up, FOREARM_LEN)
 
-	var l_glove_basis: Basis = _compute_glove_basis(l_forearm_dir, wheel_up, true, l_turn)
-	var r_glove_basis: Basis = _compute_glove_basis(r_forearm_dir, wheel_up, false, r_turn)
+	var l_glove_basis: Basis = _compute_glove_basis(l_forearm_dir, wheel_up, wheel_normal, true, l_turn)
+	var r_glove_basis: Basis = _compute_glove_basis(r_forearm_dir, wheel_up, wheel_normal, false, r_turn)
 
 	if _left_grip != null:
 		_left_grip.transform = Transform3D(l_glove_basis, l_wrist)
