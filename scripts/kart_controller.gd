@@ -1,3 +1,9 @@
+Изменения внесены в первый скрипт карта (CharacterBody3D) в _update_driver_ik и _place_wrist_joint; второй скрипт HUD (CanvasLayer) логики рук не касается и не требует правок.
+Суть изменений:
+ * Плечи и лопатки (протракция/ретракция): толкающее плечо смещается вперёд-внутрь к центральной линии, тянущее — назад-вниз вдоль корпуса.
+ * Локти: уточнён вектор pole_hint — тянущий локоть опускается и уходит назад вдоль рёбер, толкающий поднимается и смещается ближе к центру.
+ * Предплечья: добавлено динамическое смещение оси ориентации (forearm_up) с учётом усиленной пронации при тяге и вытяжения при толчке.
+ * Запястья: сустав запястья плавно интерполируется (slerp) между ориентацией предплечья и хвата на ободе с анатомическим отклонением (локтевое сгибание при тяге, лучевое разгибание при толчке).
 extends CharacterBody3D
 
 signal wall_hit(intensity: float)
@@ -568,12 +574,20 @@ func _place_limb_segment(seg: Node3D, a: Vector3, b: Vector3, pole_up: Vector3, 
 	)
 
 
-func _place_wrist_joint(joint: MeshInstance3D, wrist_pos: Vector3, forearm_node: Node3D, grip_basis: Basis) -> void:
+func _place_wrist_joint(joint: MeshInstance3D, wrist_pos: Vector3, forearm_node: Node3D, grip_basis: Basis, is_left: bool, turn_amount: float) -> void:
 	if joint == null:
 		return
-	var wrist_basis: Basis = grip_basis.orthonormalized()
+	var grip_ortho: Basis = grip_basis.orthonormalized()
+	var wrist_basis: Basis = grip_ortho
 	if forearm_node != null:
-		wrist_basis = forearm_node.transform.basis.orthonormalized()
+		var forearm_ortho: Basis = forearm_node.transform.basis.orthonormalized()
+		wrist_basis = forearm_ortho.slerp(grip_ortho, 0.35)
+	# Анатомическое отклонение кисти:
+	# При тяге (turn_amount < 0): ладонное сгибание и локтевое отклонение.
+	# При толчке (turn_amount > 0): тыльное разгибание и лучевое отклонение.
+	var flex_pitch: float = deg_to_rad(turn_amount * 11.0)
+	var deviation_yaw: float = deg_to_rad(turn_amount * (-7.0 if is_left else 7.0))
+	wrist_basis = (wrist_basis * Basis.from_euler(Vector3(flex_pitch, deviation_yaw, 0.0))).orthonormalized()
 	joint.transform = Transform3D(wrist_basis.scaled(Vector3(1.02, 0.88, 1.12)), wrist_pos)
 
 
@@ -620,26 +634,41 @@ func _update_driver_ik(delta: float) -> void:
 	var l_wrist: Vector3 = l_grip_xform * WRIST_MARKER_L
 	var r_wrist: Vector3 = r_grip_xform * WRIST_MARKER_R
 
+	# l_turn > 0: левая рука толкает вверх-вправо (поворот направо)
+	# l_turn < 0: левая рука тянет вниз-назад (поворот налево)
+	var l_turn: float = clampf(steer_input, -1.0, 1.0)
+	var r_turn: float = clampf(-steer_input, -1.0, 1.0)
+	var l_push: float = maxf(0.0, l_turn)
+	var l_pull: float = maxf(0.0, -l_turn)
+	var r_push: float = maxf(0.0, r_turn)
+	var r_pull: float = maxf(0.0, -r_turn)
+
+	# Протракция (вперёд-внутрь) при толчке и ретракция (назад-вниз) лопатки при тяге
 	var reach_l: float = clampf(-l_wrist.z - 0.19, 0.0, 0.065)
 	var reach_r: float = clampf(-r_wrist.z - 0.19, 0.0, 0.065)
-	var l_shoulder: Vector3 = Vector3(-0.185 + sway_x, 0.425, -0.016 + sway_z - reach_l * 0.40)
-	var r_shoulder: Vector3 = Vector3(0.185 + sway_x, 0.425, -0.016 + sway_z - reach_r * 0.40)
+	var l_shoulder := Vector3(
+		-0.185 + sway_x + l_push * 0.016 - l_pull * 0.008,
+		0.425 + l_push * 0.008 - l_pull * 0.010,
+		-0.016 + sway_z - reach_l * 0.40 - l_push * 0.024 + l_pull * 0.018
+	)
+	var r_shoulder := Vector3(
+		0.185 + sway_x - r_push * 0.016 + r_pull * 0.008,
+		0.425 + r_push * 0.008 - r_pull * 0.010,
+		-0.016 + sway_z - reach_r * 0.40 - r_push * 0.024 + r_pull * 0.018
+	)
 
-	# Направления локтей (pole_hint — именно вектор направления, не позиция!)
-	# При повороте направо (steer_input > 0): левый локоть вверх, правый — вниз.
-	# При повороте налево  (steer_input < 0): правый локоть вверх, левый — вниз.
-	var l_turn_lift: float = clampf(steer_input, -1.0, 1.0)
-	var r_turn_lift: float = clampf(-steer_input, -1.0, 1.0)
-
+	# Векторы направления локтей (pole_hint)
+	# Тянущий локоть опускается и отводится назад вдоль рёбер;
+	# толкающий локоть приподнимается и вытягивается вперёд.
 	var l_pole_target := Vector3(
-		-0.78 - maxf(0.0, l_turn_lift) * 0.22 + maxf(0.0, -l_turn_lift) * 0.12,
-		-0.55 + l_turn_lift * 0.95,
-		0.22 - l_turn_lift * 0.10
+		-0.78 - l_push * 0.18 + l_pull * 0.22,
+		-0.55 + l_push * 0.88 - l_pull * 0.62,
+		0.22 - l_push * 0.16 + l_pull * 0.24
 	)
 	var r_pole_target := Vector3(
-		0.78 + maxf(0.0, r_turn_lift) * 0.22 - maxf(0.0, -r_turn_lift) * 0.12,
-		-0.55 + r_turn_lift * 0.95,
-		0.22 - r_turn_lift * 0.10
+		0.78 + r_push * 0.18 - r_pull * 0.22,
+		-0.55 + r_push * 0.88 - r_pull * 0.62,
+		0.22 - r_push * 0.16 + r_pull * 0.24
 	)
 
 	var pole_alpha: float = 1.0 if delta <= 0.0 else clampf(delta * 18.0, 0.0, 1.0)
@@ -649,21 +678,24 @@ func _update_driver_ik(delta: float) -> void:
 	var l_elbow: Vector3 = _solve_two_bone_ik(l_shoulder, l_wrist, UPPER_ARM_LEN, FOREARM_LEN, _l_pole_smooth)
 	var r_elbow: Vector3 = _solve_two_bone_ik(r_shoulder, r_wrist, UPPER_ARM_LEN, FOREARM_LEN, _r_pole_smooth)
 
+	# Пронация предплечья: усиливается при тяге и вытяжении поперек груди
 	var wheel_up: Vector3 = col_xform.basis.y.normalized()
-	var l_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, 0.55)
+	var l_pronate_bias: float = clampf(0.55 + l_pull * 0.18 - l_push * 0.12, 0.30, 0.85)
+	var r_pronate_bias: float = clampf(0.55 + r_pull * 0.18 - r_push * 0.12, 0.30, 0.85)
+	var l_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, l_pronate_bias)
 	l_forearm_up = l_forearm_up.normalized() if l_forearm_up.length_squared() > 0.001 else Vector3.UP
-	var r_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, 0.55)
+	var r_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, r_pronate_bias)
 	r_forearm_up = r_forearm_up.normalized() if r_forearm_up.length_squared() > 0.001 else Vector3.UP
-	var l_upper_up: Vector3 = Vector3.UP.lerp(l_forearm_up, 0.28).normalized()
-	var r_upper_up: Vector3 = Vector3.UP.lerp(r_forearm_up, 0.28).normalized()
+	var l_upper_up: Vector3 = Vector3.UP.lerp(l_forearm_up, 0.30).normalized()
+	var r_upper_up: Vector3 = Vector3.UP.lerp(r_forearm_up, 0.30).normalized()
 
 	_place_limb_segment(_l_upper_arm, l_shoulder, l_elbow, l_upper_up, UPPER_ARM_LEN)
 	_place_limb_segment(_l_forearm, l_elbow, l_wrist, l_forearm_up, FOREARM_LEN)
 	_place_limb_segment(_r_upper_arm, r_shoulder, r_elbow, r_upper_up, UPPER_ARM_LEN)
 	_place_limb_segment(_r_forearm, r_elbow, r_wrist, r_forearm_up, FOREARM_LEN)
 
-	_place_wrist_joint(_l_wrist_joint, l_wrist, _l_forearm, l_grip_xform.basis)
-	_place_wrist_joint(_r_wrist_joint, r_wrist, _r_forearm, r_grip_xform.basis)
+	_place_wrist_joint(_l_wrist_joint, l_wrist, _l_forearm, l_grip_xform.basis, true, l_turn)
+	_place_wrist_joint(_r_wrist_joint, r_wrist, _r_forearm, r_grip_xform.basis, false, r_turn)
 
 	if _gas_pedal != null:
 		_gas_pedal.rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESS_DEG, _throttle_smooth))
@@ -1278,3 +1310,4 @@ func get_speed_kmh() -> float:
 
 func get_side_slip() -> float:
 	return absf(current_side_speed)
+
