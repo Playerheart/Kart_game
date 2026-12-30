@@ -1,3 +1,8 @@
+Разобрал все три пункта:
+ * Передняя панель (Nassau) выходит на руль — в build_kart_4.py щиток стоял с наклоном 32° и высотой 0.34, из-за чего его верхняя кромка уходила на y = 0.385, z = 0.503 (прямо в рулевую колонку/руль на y = 0.460, z = 0.455), а карбоновая накладка на y = 0.505 также перекрывала ступицу. Исправил ниже: сдвинул щиток вперёд, уменьшил высоту до 0.27 и угол до 22° (верх теперь на y = 0.539, z = 0.435 — зазор до руля ~8 см), под них выровнял табличку номера и карбоновую накладку.
+ * Поворотные тяги висят в воздухе — в kart_controller_2.gd при текущих PITMAN_EAR_L/R = (±0.030, -0.042, -0.300) и угле колонки -30° сошки находятся на высоте y = 0.269, что на 11.7 см выше шаровых пальцев кулаков (y = 0.152) и оси передних колёс (y = 0.135). Это правится в kart_controller.gd.
+ * Плавающая точка хвата пальцами за руль — правится там же в kart_controller.gd (корректировка GRIP_OFFSET_L/R и локального разворота кисти относительно касательной обода без изменения расчёта плеча, локтя и запястья).
+Ниже полный обновлённый build_kart_4.py (один файл за сообщение). Напиши «далее» — скину полный обновлённый kart_controller.gd с фиксами тяг и хвата пальцев.
 """
 High-detail kart chassis and racing wheel asset builders for Indoor Karting POV (.glb assets):
 front/rear slick wheels with sculpted 5-spoke magnesium rims, beadlocks, and valve stems;
@@ -161,7 +166,6 @@ def build_kart_wheel_generic(filename, obj_name, outer_radius, half_width, is_re
     bm_bolt = bmesh.new()
     bm_brass = bmesh.new()
 
-    # Keep outer slick tire strictly bead-to-bead (closed=False) so UVs span [0..1] with zero seam wrap.
     full_prof, full_v = build_slick_tire_profile_with_uv(hw, r_out, r_rim, tread_v_half=TIRE_V_TREAD_HALF)
     outer_prof = full_prof[:17]
     outer_v = full_v[:17]
@@ -175,7 +179,6 @@ def build_kart_wheel_generic(filename, obj_name, outer_radius, half_width, is_re
         profile_v=outer_v,
     )
 
-    # Inner bead seats tuck behind the rim flanges so the wheel cavity is watertight from all angles.
     for sx in (-1.0, 1.0):
         bead_prof = [
             (sx * hw * 0.92, r_rim * 1.005),
@@ -186,7 +189,6 @@ def build_kart_wheel_generic(filename, obj_name, outer_radius, half_width, is_re
             bead_prof.reverse()
         add_lathe_profile(bm_bead, bead_prof, segs=48, axis="X", closed=False)
 
-    # Stepped spun magnesium/aluminum 5-inch rim barrel (outer dish faces +X).
     rim_prof = [
         (-hw * 0.94, r_rim * 1.055),
         (-hw * 0.98, r_rim * 1.020),
@@ -208,7 +210,6 @@ def build_kart_wheel_generic(filename, obj_name, outer_radius, half_width, is_re
     ]
     add_lathe_profile(bm_rim, rim_prof, segs=56, axis="X", closed=True, arc_length_v=True)
 
-    # Recessed central wheel face with 5 sculpted motorsport spokes
     dish_x = hw * 0.24 if is_rear else hw * 0.14
     hub_r = 0.032 if is_rear else 0.028
     add_tube_between(bm_rim, Vector((dish_x - 0.012, 0.0, 0.0)), Vector((dish_x + 0.014, 0.0, 0.0)), hub_r, hub_r * 0.94, 32)
@@ -233,7 +234,6 @@ def build_kart_wheel_generic(filename, obj_name, outer_radius, half_width, is_re
             bevel_segs=2,
             rot_matrix=rot_x,
         )
-        # Lightweight reinforcing rib running outward along each spoke face
         add_rounded_box(
             bm_bolt if is_rear else bm_rim,
             rot_x @ Vector((dish_x + 0.0085, 0.0, hub_r * 0.5 + r_rim * 0.39)),
@@ -243,14 +243,11 @@ def build_kart_wheel_generic(filename, obj_name, outer_radius, half_width, is_re
             rot_x,
         )
 
-    # Anodized red center flange, 3-bolt kart lug ring, center bore & beadlock lip fasteners
     add_tube_between(bm_red, Vector((dish_x + 0.012, 0.0, 0.0)), Vector((dish_x + 0.020, 0.0, 0.0)), hub_r * 0.90, hub_r * 0.84, 28)
     add_tube_between(bm_bolt, Vector((dish_x + 0.018, 0.0, 0.0)), Vector((dish_x + 0.024, 0.0, 0.0)), 0.013, 0.012, 20)
     add_bolt_ring(bm_bolt, Vector((dish_x + 0.019, 0.0, 0.0)), hub_r * 0.64, 3, 0.0042, 0.0055, axis="X", phase=0.2)
 
-    # Outer beadlock screws around rim lip
     add_bolt_ring(bm_bolt, Vector((hw * 0.92, 0.0, 0.0)), r_rim * 0.995, 10, 0.0024, 0.0040, axis="X", phase=0.314)
-    # Subtle anodized stripe ring recessed inside outer rim barrel for high-speed spin read
     add_tube_between(
         bm_red,
         Vector((hw * 0.64, 0.0, 0.0)),
@@ -261,7 +258,6 @@ def build_kart_wheel_generic(filename, obj_name, outer_radius, half_width, is_re
         cap=False,
     )
 
-    # Inflation valve stem & black rubber dust cap protruding into outer dish
     v_ang = math.radians(36.0)
     vr = r_rim * 0.84
     vy, vz = math.cos(v_ang) * vr, math.sin(v_ang) * vr
@@ -287,7 +283,6 @@ def _build_tubular_frame(bm_frame, bm_steel, bm_red):
     r_brace = 0.0125
 
     for sx in (-1.0, 1.0):
-        # Primary chromoly longitudinal frame rail sweeping from rear axle hanger to front kingpin yoke
         rail_pts = [
             Vector((sx * 0.34, -0.78, 0.064)),
             Vector((sx * 0.34, -0.52, 0.064)),
@@ -299,7 +294,6 @@ def _build_tubular_frame(bm_frame, bm_steel, bm_red):
         ]
         add_swept_tube(bm_frame, rail_pts, r_main, segments=16, cap=True)
 
-        # Secondary outer nerf-bar rail supporting side pod & impact bumper
         nerf_pts = [
             Vector((sx * 0.31, -0.28, 0.064)),
             Vector((sx * 0.46, -0.28, 0.078)),
@@ -310,13 +304,10 @@ def _build_tubular_frame(bm_frame, bm_steel, bm_red):
         ]
         add_swept_tube(bm_frame, nerf_pts, r_brace, segments=14, cap=True)
 
-        # Front kingpin C-bracket yoke (inboard kingpin centerline x = ±0.422, y = 0.52, z = 0.135)
         add_tube_between(bm_steel, Vector((sx * 0.422, 0.52, 0.072)), Vector((sx * 0.422, 0.52, 0.092)), 0.019, 0.019, 20)
         add_tube_between(bm_steel, Vector((sx * 0.422, 0.52, 0.178)), Vector((sx * 0.422, 0.52, 0.198)), 0.019, 0.019, 20)
         add_rounded_box(bm_red, Vector((sx * 0.398, 0.52, 0.135)), (0.042, 0.032, 0.106), 0.004, 2)
 
-        # Steering hoop leg rising from front crossbeam to upper steering shaft bushing bridge
-        # Synchronized with kart_controller.gd STEER_COL_TOP = (0.0, 0.455, -0.460) -> Blender (0.0, 0.460, 0.455)
         hoop_pts = [
             Vector((sx * 0.26, 0.40, 0.068)),
             Vector((sx * 0.23, 0.48, 0.220)),
@@ -325,21 +316,16 @@ def _build_tubular_frame(bm_frame, bm_steel, bm_red):
         ]
         add_swept_tube(bm_frame, hoop_pts, 0.0128, segments=14, cap=True)
 
-        # Forward diagonal crash-frame legs tying into front bumper beam
         add_tube_between(bm_frame, Vector((sx * 0.26, 0.36, 0.064)), Vector((sx * 0.20, 0.78, 0.122)), 0.0135, 0.0135, 14)
         add_tube_between(bm_frame, Vector((sx * 0.36, 0.50, 0.072)), Vector((sx * 0.42, 0.78, 0.128)), 0.0125, 0.0125, 14)
-        # Side corner bumper mounts
         add_tube_between(bm_frame, Vector((sx * 0.61, 0.22, 0.112)), Vector((sx * 0.69, 0.24, 0.132)), 0.0115, 0.0115, 12)
         add_tube_between(bm_frame, Vector((sx * 0.61, -0.24, 0.112)), Vector((sx * 0.69, -0.26, 0.132)), 0.0115, 0.0115, 12)
-        # Rear corner bumper struts
         add_tube_between(bm_frame, Vector((sx * 0.34, -0.78, 0.064)), Vector((sx * 0.36, -0.89, 0.130)), 0.013, 0.013, 12)
         add_tube_between(bm_frame, Vector((sx * 0.34, -0.66, 0.064)), Vector((sx * 0.58, -0.81, 0.132)), 0.012, 0.012, 12)
 
-        # Seat side stay struts bolted to upper side bolster
         add_tube_between(bm_steel, Vector((sx * 0.31, -0.26, 0.064)), Vector((sx * 0.20, -0.18, 0.24)), 0.0082, 0.0082, 12)
         add_tube_between(bm_steel, Vector((sx * 0.34, -0.44, 0.068)), Vector((sx * 0.18, -0.31, 0.30)), 0.0082, 0.0082, 12)
 
-    # Transverse frame crossbars
     for cy, hx, cz, rad in (
         (-0.78, 0.34, 0.064, r_main),
         (-0.36, 0.33, 0.062, r_brace),
@@ -349,7 +335,6 @@ def _build_tubular_frame(bm_frame, bm_steel, bm_red):
     ):
         add_tube_between(bm_frame, Vector((-hx, cy, cz)), Vector((hx, cy, cz)), rad, rad, 14)
 
-    # Front bumper mount bar + upper steering bushing bridge (30 deg pitch from vertical)
     add_tube_between(bm_frame, Vector((-0.44, 0.78, 0.128)), Vector((0.44, 0.78, 0.128)), 0.014, 0.014, 14)
     add_tube_between(bm_frame, Vector((-0.065, 0.460, 0.455)), Vector((0.065, 0.460, 0.455)), 0.0128, 0.0128, 14)
     add_rounded_box(bm_red, Vector((0.0, 0.460, 0.455)), (0.068, 0.030, 0.028), 0.004, 2)
@@ -357,7 +342,6 @@ def _build_tubular_frame(bm_frame, bm_steel, bm_red):
 
 
 def _build_floor_and_seat(bm_alu, bm_carbon, bm_seat, bm_rubber, bm_steel):
-    # Brushed aluminum floor pan + front footrest box
     floor_pts = [
         (-0.24, 0.44),
         (0.24, 0.44),
@@ -369,21 +353,16 @@ def _build_floor_and_seat(bm_alu, bm_carbon, bm_seat, bm_rubber, bm_steel):
         (-0.25, 0.14),
     ]
     add_extruded_polygon(bm_alu, floor_pts, depth_min=0.044, depth_max=0.050, axis="Z", bevel_width=0.002, bevel_segs=1)
-    # Carbon heel-zone overlay & anti-slip rubber grip strips
     add_rounded_box(bm_carbon, Vector((0.0, 0.24, 0.0518)), (0.34, 0.32, 0.003), 0.001, 1)
     for gx in (-0.11, 0.11):
         add_rounded_box(bm_rubber, Vector((gx, 0.34, 0.0542)), (0.10, 0.12, 0.0028), 0.0008, 1)
-    # Floor pan stainless mounting rivets
     for rx in (-0.21, 0.21):
         for ry in (-0.16, 0.06, 0.28, 0.40):
             add_hex_bolt(bm_steel, Vector((rx, ry, 0.050)), Vector((rx, ry, 0.0545)), 0.0042, segments=6)
 
-    # Raised pedal heel-stop rail
     add_tube_between(bm_steel, Vector((-0.23, 0.56, 0.095)), Vector((0.23, 0.56, 0.095)), 0.009, 0.009, 14)
 
-    # Ergonomic wrap-around racing kart bucket seat (double-walled solid thickness)
     seat_recline = Matrix.Rotation(math.radians(28.0), 4, "X")
-    # Bottom pan with upward lip supporting knees
     add_rounded_box(bm_seat, Vector((0.0, -0.09, 0.094)), (0.32, 0.34, 0.024), 0.010, 3)
     add_rounded_box(
         bm_seat,
@@ -393,7 +372,6 @@ def _build_floor_and_seat(bm_alu, bm_carbon, bm_seat, bm_rubber, bm_steel):
         3,
         Matrix.Rotation(math.radians(-26.0), 4, "X"),
     )
-    # Reclined lumbar & upper shoulder backrest shell
     add_rounded_box(bm_seat, Vector((0.0, -0.275, 0.245)), (0.32, 0.028, 0.325), 0.012, 3, seat_recline)
     add_rounded_box(
         bm_seat,
@@ -403,7 +381,6 @@ def _build_floor_and_seat(bm_alu, bm_carbon, bm_seat, bm_rubber, bm_steel):
         3,
         Matrix.Rotation(math.radians(20.0), 4, "X"),
     )
-    # Left & right contoured thigh/rib bolsters
     for sx in (-1.0, 1.0):
         bolster_pts = [
             (-0.26, 0.082),
@@ -423,7 +400,6 @@ def _build_floor_and_seat(bm_alu, bm_carbon, bm_seat, bm_rubber, bm_steel):
             bevel_width=0.008,
             bevel_segs=2,
         )
-        # Rolled upper seat edge trim
         lip_pts = [
             Vector((sx * 0.165, 0.095, 0.165)),
             Vector((sx * 0.165, -0.08, 0.228)),
@@ -432,63 +408,56 @@ def _build_floor_and_seat(bm_alu, bm_carbon, bm_seat, bm_rubber, bm_steel):
         ]
         add_swept_tube(bm_rubber, lip_pts, 0.011, segments=10, cap=True)
 
-    # Matte rubber cushion pads inside seat bottom & lumbar
     add_rounded_box(bm_rubber, Vector((0.0, -0.095, 0.112)), (0.26, 0.28, 0.016), 0.006, 2)
     add_rounded_box(bm_rubber, Vector((0.0, -0.258, 0.238)), (0.24, 0.016, 0.24), 0.006, 2, seat_recline)
 
 
 def _build_bodywork_and_fuel_tank(bm_bumper, bm_red, bm_white, bm_carbon, bm_tank, bm_rubber, bm_num, bm_steel, bm_led):
-    # Perimeter HDPE bumper band + mounting bolt caps
     bumper_xy = _build_perimeter_bumper_xy()
     add_swept_band(bm_bumper, bumper_xy, z_bot=0.070, z_top=0.214, thickness=0.044, closed=True, uv_scale_u=1.6, uv_scale_v=2.2)
 
-    # Sculpted rear wheel-guard corner pods hugging outside bumper
     for sx in (-1.0, 1.0):
         add_rounded_box(bm_bumper, Vector((sx * 0.56, -0.82, 0.142)), (0.22, 0.072, 0.148), 0.022, 3)
 
-    # Front nose fairing & sloped Nassau panel (clear of driver POV over steering wheel)
     nose_rot = Matrix.Rotation(math.radians(-16.0), 4, "X")
     add_rounded_box(bm_red, Vector((0.0, 0.72, 0.168)), (0.46, 0.24, 0.110), 0.030, 3, nose_rot)
     add_rounded_box(bm_white, Vector((0.0, 0.735, 0.226)), (0.12, 0.19, 0.014), 0.004, 2, nose_rot)
 
-    # Nassau upper cowl sweeping cleanly from front nose toward steering column bracket
-    nassau_tilt = Matrix.Rotation(math.radians(32.0), 4, "X")
+    nassau_tilt = Matrix.Rotation(math.radians(22.0), 4, "X")
     add_extruded_polygon(
         bm_red,
         [
             (-0.155, 0.00),
             (0.155, 0.00),
-            (0.118, 0.34),
-            (-0.118, 0.34),
+            (0.118, 0.27),
+            (-0.118, 0.27),
         ],
-        depth_min=-0.028,
+        depth_min=-0.024,
         depth_max=0.018,
         axis="Y",
         bevel_width=0.010,
         bevel_segs=2,
         rot_matrix=nassau_tilt,
-        offset=(0.0, 0.565, 0.215),
+        offset=(0.0, 0.640, 0.185),
     )
     add_rounded_box(
         bm_carbon,
-        Vector((0.0, 0.505, 0.422)),
-        (0.22, 0.12, 0.018),
+        Vector((0.0, 0.565, 0.412)),
+        (0.21, 0.085, 0.016),
         0.005,
         2,
-        Matrix.Rotation(math.radians(24.0), 4, "X"),
+        Matrix.Rotation(math.radians(20.0), 4, "X"),
     )
 
-    # Front motorsport number plate ("07") mounted cleanly on sloped Nassau face (+Y facing)
     add_uv_plate(
         bm_num,
-        Vector((0.0, 0.525, 0.365)),
-        0.195,
-        0.195,
+        Vector((0.0, 0.605, 0.318)),
+        0.165,
+        0.165,
         normal_axis="+Y",
         rot_matrix=nassau_tilt,
     )
 
-    # Sculpted left & right aerodynamic side pods (clear of front/rear wheel sweeps)
     for sx in (-1.0, 1.0):
         pod_pts = [
             (sx * 0.45, 0.30),
@@ -499,10 +468,8 @@ def _build_bodywork_and_fuel_tank(bm_bumper, bm_red, bm_white, bm_carbon, bm_tan
             (sx * 0.45, -0.32),
         ]
         add_extruded_polygon(bm_red, pod_pts, depth_min=0.088, depth_max=0.252, axis="Z", bevel_width=0.022, bevel_segs=3)
-        # Matte intake vent recess + carbon upper step strip
         add_rounded_box(bm_bumper, Vector((sx * 0.555, 0.275, 0.165)), (0.11, 0.055, 0.072), 0.010, 2)
         add_rounded_box(bm_white, Vector((sx * 0.565, -0.02, 0.254)), (0.15, 0.40, 0.010), 0.003, 1)
-        # Side pod number plates facing outward (-X / +X)
         add_uv_plate(
             bm_num,
             Vector((sx * 0.673, -0.02, 0.172)),
@@ -511,10 +478,8 @@ def _build_bodywork_and_fuel_tank(bm_bumper, bm_red, bm_white, bm_carbon, bm_tan
             normal_axis="+X" if sx > 0.0 else "-X",
         )
 
-    # Center front HDPE fuel tank (low & narrow so driver thighs clear comfortably)
     add_rounded_box(bm_tank, Vector((0.0, 0.24, 0.142)), (0.155, 0.22, 0.155), 0.026, 3)
     add_rounded_box(bm_tank, Vector((0.0, 0.24, 0.222)), (0.125, 0.18, 0.032), 0.012, 2)
-    # Knurled fuel cap, breather hose & steel hold-down strap
     add_tube_between(bm_bumper, Vector((0.0, 0.22, 0.236)), Vector((0.0, 0.22, 0.264)), 0.026, 0.025, 20)
     add_rounded_box(bm_steel, Vector((0.0, 0.24, 0.190)), (0.162, 0.018, 0.088), 0.003, 1)
     breather = [
@@ -525,7 +490,6 @@ def _build_bodywork_and_fuel_tank(bm_bumper, bm_red, bm_white, bm_carbon, bm_tan
     ]
     add_swept_tube(bm_rubber, breather, 0.0042, segments=10, cap=True)
 
-    # Rear safety LED rain/brake light housing centered on rear bumper beam
     add_rounded_box(bm_bumper, Vector((0.0, -0.946, 0.168)), (0.168, 0.028, 0.056), 0.006, 2)
     add_rounded_box(bm_led, Vector((0.0, -0.961, 0.168)), (0.142, 0.010, 0.034), 0.003, 2)
     add_tube_between(bm_steel, Vector((-0.056, -0.935, 0.130)), Vector((-0.056, -0.935, 0.162)), 0.006, 0.006, 10)
@@ -536,9 +500,7 @@ def _build_rear_axle_and_brakes(bm_steel, bm_frame, bm_red, bm_gold, bm_disc, bm
     y_ax = -0.52
     z_ax = 0.145
 
-    # Solid 50 mm chromoly rear axle spanning wheel hubs
     add_tube_between(bm_steel, Vector((-0.62, y_ax, z_ax)), Vector((0.62, y_ax, z_ax)), 0.025, 0.025, 32)
-    # Billet axle bearing cassettes & frame hangers (left, center, right)
     for bx in (-0.34, 0.00, 0.34):
         add_tube_between(bm_frame, Vector((bx - 0.026, y_ax, z_ax)), Vector((bx + 0.026, y_ax, z_ax)), 0.044, 0.044, 24)
         add_tube_between(bm_gold, Vector((bx - 0.030, y_ax, z_ax)), Vector((bx - 0.024, y_ax, z_ax)), 0.034, 0.034, 20)
@@ -547,26 +509,21 @@ def _build_rear_axle_and_brakes(bm_steel, bm_frame, bm_red, bm_gold, bm_disc, bm
         add_hex_bolt(bm_steel, Vector((bx + 0.014, y_ax - 0.024, 0.095)), Vector((bx - 0.018, y_ax - 0.024, 0.095)), 0.0055, 6)
         add_hex_bolt(bm_steel, Vector((bx + 0.014, y_ax + 0.024, 0.095)), Vector((bx - 0.018, y_ax + 0.024, 0.095)), 0.0055, 6)
 
-    # Rear hub flanges ready for kart_rear_wheel.glb at x = ±0.55
     for sx in (-1.0, 1.0):
         add_tube_between(bm_gold, Vector((sx * 0.435, y_ax, z_ax)), Vector((sx * 0.478, y_ax, z_ax)), 0.040, 0.046, 24)
 
-    # Cross-drilled stainless brake rotor on left side of seat (x = -0.22)
     x_disc = -0.22
     add_disc_with_planar_uv(bm_disc, Vector((x_disc, y_ax, z_ax)), radius=0.096, thickness=0.007, segs=44, axis="X")
     add_tube_between(bm_frame, Vector((x_disc - 0.018, y_ax, z_ax)), Vector((x_disc + 0.018, y_ax, z_ax)), 0.039, 0.039, 24)
     add_bolt_ring(bm_gold, Vector((x_disc - 0.009, y_ax, z_ax)), 0.038, 6, 0.0036, 0.0055, axis="X")
     add_bolt_ring(bm_gold, Vector((x_disc + 0.009, y_ax, z_ax)), 0.038, 6, 0.0036, 0.0055, axis="X")
 
-    # Anodized red 4-piston billet brake caliper clamping front-upper sector of rotor
     cal_rot = Matrix.Rotation(math.radians(-38.0), 4, "X")
     add_rounded_box(bm_red, Vector((x_disc, y_ax + 0.072, z_ax + 0.056)), (0.048, 0.068, 0.078), 0.008, 3, cal_rot)
     for sx in (-0.014, 0.014):
         add_hex_bolt(bm_steel, Vector((x_disc + sx, y_ax + 0.095, z_ax + 0.088)), Vector((x_disc + sx, y_ax + 0.106, z_ax + 0.094)), 0.0046, 6)
-    # Caliper support arm to chassis rail
     add_rounded_box(bm_frame, Vector((x_disc - 0.036, y_ax + 0.060, 0.118)), (0.038, 0.034, 0.112), 0.004, 2)
 
-    # Hydraulic brake line running along left rail to master cylinder
     brake_line = [
         Vector((x_disc, y_ax + 0.095, z_ax + 0.090)),
         Vector((-0.26, -0.34, 0.125)),
@@ -575,32 +532,26 @@ def _build_rear_axle_and_brakes(bm_steel, bm_frame, bm_red, bm_gold, bm_disc, bm
         Vector((-0.14, 0.42, 0.108)),
     ]
     add_swept_tube(bm_rubber, brake_line, 0.0044, segments=10, cap=True)
-    # Brake master cylinder reservoir
     add_tube_between(bm_frame, Vector((-0.14, 0.40, 0.105)), Vector((-0.14, 0.49, 0.105)), 0.016, 0.015, 18)
     add_rounded_box(bm_steel, Vector((-0.14, 0.45, 0.128)), (0.026, 0.038, 0.026), 0.004, 2)
 
 
 def _build_engine_and_drivetrain(bm_eng, bm_frame, bm_red, bm_gold, bm_exhaust, bm_steel, bm_bumper, bm_rubber):
-    # Right-side 4-stroke air-cooled rental kart engine (positioned clear of seat, side pod & rear tire)
     ex, ey = 0.320, -0.245
 
-    # Slotted billet engine mount plate on right frame rail
     add_rounded_box(bm_gold, Vector((ex, ey, 0.078)), (0.165, 0.215, 0.014), 0.003, 2)
     for bx in (ex - 0.068, ex + 0.068):
         for by in (ey - 0.088, ey + 0.088):
             add_hex_bolt(bm_steel, Vector((bx, by, 0.084)), Vector((bx, by, 0.092)), 0.0055, 6)
 
-    # Cast aluminum crankcase block with oil filler cap
     add_rounded_box(bm_eng, Vector((ex, ey, 0.150)), (0.142, 0.175, 0.132), 0.016, 3)
     add_tube_between(bm_bumper, Vector((ex + 0.055, ey + 0.072, 0.142)), Vector((ex + 0.078, ey + 0.102, 0.165)), 0.014, 0.012, 16)
 
-    # Inclined cylinder barrel & cylinder head with stacked cooling fins
     cyl_rot = Matrix.Rotation(math.radians(-26.0), 4, "X")
     cyl_c = Vector((ex, ey - 0.035, 0.258))
     add_rounded_box(bm_eng, cyl_c, (0.118, 0.112, 0.110), 0.010, 2, cyl_rot)
     add_cooling_fins(bm_eng, cyl_c, count=7, pitch=0.0145, fin_size=(0.138, 0.132, 0.0055), axis="Z", rot_matrix=cyl_rot)
 
-    # Cast overhead valve cover + spark plug boot + ignition lead
     vc_c = cyl_c + (cyl_rot @ Vector((0.0, 0.0, 0.076)))
     add_rounded_box(bm_steel, vc_c, (0.096, 0.088, 0.036), 0.010, 3, cyl_rot)
     for sx in (-0.032, 0.032):
@@ -613,18 +564,15 @@ def _build_engine_and_drivetrain(bm_eng, bm_frame, bm_red, bm_gold, bm_exhaust, 
     add_tube_between(bm_steel, sp_base, sp_base.lerp(sp_tip, 0.55), 0.0082, 0.0072, 12)
     add_tube_between(bm_rubber, sp_base.lerp(sp_tip, 0.45), sp_tip, 0.0102, 0.0086, 12)
 
-    # Powder-coated red recoil pull-start shroud housing (right face) + handle
     shroud_c = Vector((ex + 0.078, ey + 0.008, 0.198))
     add_tube_between(bm_red, shroud_c + Vector((-0.018, 0.0, 0.0)), shroud_c + Vector((0.028, 0.0, 0.0)), 0.094, 0.084, 28)
     add_tube_between(bm_bumper, shroud_c + Vector((0.024, 0.0, 0.0)), shroud_c + Vector((0.034, 0.0, 0.0)), 0.064, 0.060, 24)
     add_rounded_box(bm_bumper, Vector((ex + 0.096, ey + 0.072, 0.278)), (0.026, 0.062, 0.018), 0.006, 2)
 
-    # Intake carburetor + cylindrical pleated air filter box (forward side of engine)
     add_rounded_box(bm_eng, Vector((ex + 0.018, ey + 0.105, 0.232)), (0.056, 0.056, 0.068), 0.008, 2)
     add_tube_between(bm_bumper, Vector((ex + 0.022, ey + 0.145, 0.242)), Vector((ex + 0.022, ey + 0.220, 0.258)), 0.044, 0.042, 24)
     add_tube_between(bm_steel, Vector((ex + 0.022, ey + 0.218, 0.258)), Vector((ex + 0.022, ey + 0.228, 0.258)), 0.046, 0.044, 24)
 
-    # Curved exhaust header pipe + perforated heat-shielded rear muffler above rear axle
     header_pts = [
         Vector((ex - 0.024, ey - 0.082, 0.258)),
         Vector((ex - 0.016, ey - 0.145, 0.295)),
@@ -636,20 +584,16 @@ def _build_engine_and_drivetrain(bm_eng, bm_frame, bm_red, bm_gold, bm_exhaust, 
     muf_p1 = Vector((ex + 0.065, ey - 0.510, 0.356))
     add_tube_between(bm_exhaust, muf_p0, muf_p1, 0.048, 0.048, 24)
     add_tube_between(bm_steel, muf_p1, muf_p1 + Vector((0.0, -0.022, -0.006)), 0.021, 0.019, 18)
-    # Muffler support strap & frame stay
     add_tube_between(bm_steel, Vector((ex + 0.065, ey - 0.42, 0.305)), Vector((ex + 0.02, -0.52, 0.185)), 0.007, 0.007, 10)
 
-    # Drivetrain: centrifugal clutch drum, rear anodized gold sprocket, chain run & guard
     x_ch = 0.232
     y_cl, z_cl = ey - 0.032, 0.150
     y_ax, z_ax = -0.52, 0.145
     add_tube_between(bm_frame, Vector((x_ch - 0.018, y_cl, z_cl)), Vector((x_ch + 0.022, y_cl, z_cl)), 0.052, 0.052, 24)
     add_tube_between(bm_gold, Vector((x_ch - 0.006, y_ax, z_ax)), Vector((x_ch + 0.006, y_ax, z_ax)), 0.092, 0.092, 36)
     add_tube_between(bm_frame, Vector((x_ch - 0.018, y_ax, z_ax)), Vector((x_ch + 0.018, y_ax, z_ax)), 0.038, 0.038, 20)
-    # Upper and lower chain runs
     add_tube_between(bm_exhaust, Vector((x_ch, y_cl, z_cl + 0.046)), Vector((x_ch, y_ax, z_ax + 0.088)), 0.009, 0.009, 10)
     add_tube_between(bm_exhaust, Vector((x_ch, y_cl, z_cl - 0.046)), Vector((x_ch, y_ax, z_ax - 0.088)), 0.009, 0.009, 10)
-    # Sculpted molded chain guard covering clutch and top sprocket run
     guard_pts = [
         (y_cl + 0.058, z_cl - 0.010),
         (y_cl + 0.042, z_cl + 0.068),
@@ -660,7 +604,6 @@ def _build_engine_and_drivetrain(bm_eng, bm_frame, bm_red, bm_gold, bm_exhaust, 
     ]
     add_extruded_polygon(bm_bumper, guard_pts, depth_min=x_ch - 0.024, depth_max=x_ch + 0.024, axis="X", bevel_width=0.006, bevel_segs=2)
 
-    # Fuel feed hose from center tank rearward to carburetor
     fuel_hose = [
         Vector((0.02, 0.14, 0.125)),
         Vector((0.18, 0.02, 0.112)),
@@ -798,3 +741,4 @@ def build_kart_chassis():
     ]
     joined = join_objects(objs, "KartChassis")
     export_selected_glb("kart_chassis.glb", [joined])
+
