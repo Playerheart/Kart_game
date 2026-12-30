@@ -1,18 +1,3 @@
-Обновил build_cockpit_2.py под текущую посадку из kart_controller.gd (STEER_COL_TOP = (0.0, 0.455, -0.460), STEER_COL_PITCH_RAD = -0.523599 / -30°):
- * build_steering_column(): вал укорочен до y = 0.325 м, промежуточный подшипник перенесён на y = 0.164 м, проушины сошки (PITMAN_EAR) — на y = 0.300 м (в Godot это z = -0.300, в координатах карта — (±0.030, 0.269, -0.699) вместо ушедшего вперёд -0.854).
- * build_tie_rod(): half_l увеличен с 0.195 до 0.2425 м (номинальная длина тяги 0.485 м) для точного попадания в шаровые кулаков (±0.420, 0.152, -0.435).
-Константы для синхронизации в kart_controller.gd (выдам полным файлом по слову «далее»):
- * PITMAN_EAR_L := Vector3(-0.030, -0.042, -0.300)
- * PITMAN_EAR_R := Vector3(0.030, -0.042, -0.300)
- * TIE_ROD_NOMINAL_LEN: float = 0.485
-"""
-High-detail cockpit asset builders for Indoor Karting POV (.glb assets):
-ergonomic racing steering wheel with recessed bright-cyan MyChron-style telemetry display,
-multi-color RPM shift-light array, anodized red motorsport hub accents, steering column,
-hex tie rod, gusseted steering knuckles, and racing pedals.
-Compatible with Blender 3.6, 4.x, and 5.x (incl. Blender 5.3.1).
-"""
-
 import math
 
 import bmesh
