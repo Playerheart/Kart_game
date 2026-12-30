@@ -316,11 +316,12 @@ def _build_tubular_frame(bm_frame, bm_steel, bm_red):
         add_rounded_box(bm_red, Vector((sx * 0.398, 0.52, 0.135)), (0.042, 0.032, 0.106), 0.004, 2)
 
         # Steering hoop leg rising from front crossbeam to upper steering shaft bushing bridge
+        # Synchronized with kart_controller.gd STEER_COL_TOP = (0.0, 0.455, -0.460) -> Blender (0.0, 0.460, 0.455)
         hoop_pts = [
             Vector((sx * 0.26, 0.40, 0.068)),
-            Vector((sx * 0.23, 0.44, 0.24)),
-            Vector((sx * 0.15, 0.42, 0.44)),
-            Vector((sx * 0.055, 0.40, 0.548)),
+            Vector((sx * 0.23, 0.48, 0.220)),
+            Vector((sx * 0.15, 0.475, 0.365)),
+            Vector((sx * 0.055, 0.460, 0.455)),
         ]
         add_swept_tube(bm_frame, hoop_pts, 0.0128, segments=14, cap=True)
 
@@ -348,11 +349,11 @@ def _build_tubular_frame(bm_frame, bm_steel, bm_red):
     ):
         add_tube_between(bm_frame, Vector((-hx, cy, cz)), Vector((hx, cy, cz)), rad, rad, 14)
 
-    # Front bumper mount bar + upper steering bushing bridge
+    # Front bumper mount bar + upper steering bushing bridge (30 deg pitch from vertical)
     add_tube_between(bm_frame, Vector((-0.44, 0.78, 0.128)), Vector((0.44, 0.78, 0.128)), 0.014, 0.014, 14)
-    add_tube_between(bm_frame, Vector((-0.065, 0.40, 0.548)), Vector((0.065, 0.40, 0.548)), 0.0128, 0.0128, 14)
-    add_rounded_box(bm_red, Vector((0.0, 0.40, 0.548)), (0.068, 0.030, 0.028), 0.004, 2)
-    add_tube_between(bm_steel, Vector((0.0, 0.415, 0.532)), Vector((0.0, 0.385, 0.562)), 0.0185, 0.0185, 20)
+    add_tube_between(bm_frame, Vector((-0.065, 0.460, 0.455)), Vector((0.065, 0.460, 0.455)), 0.0128, 0.0128, 14)
+    add_rounded_box(bm_red, Vector((0.0, 0.460, 0.455)), (0.068, 0.030, 0.028), 0.004, 2)
+    add_tube_between(bm_steel, Vector((0.0, 0.478, 0.445)), Vector((0.0, 0.442, 0.465)), 0.0185, 0.0185, 20)
 
 
 def _build_floor_and_seat(bm_alu, bm_carbon, bm_seat, bm_rubber, bm_steel):
@@ -470,7 +471,7 @@ def _build_bodywork_and_fuel_tank(bm_bumper, bm_red, bm_white, bm_carbon, bm_tan
     )
     add_rounded_box(
         bm_carbon,
-        Vector((0.0, 0.445, 0.515)),
+        Vector((0.0, 0.505, 0.422)),
         (0.22, 0.12, 0.018),
         0.005,
         2,
