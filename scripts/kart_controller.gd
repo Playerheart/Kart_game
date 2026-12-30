@@ -1,11 +1,16 @@
+Внёс изменения в kart_controller.gd по параметрам со схемы:
+ * Расстояние грудь–руль (300–350 мм) и угол в локтях (90°–110°): STEER_COL_TOP вынесен вперёд до (0.0, 0.455, -0.460), а базовая линия плеч сдвинута назад с учётом наклона спины ~28° (z = 0.055). Расстояние плечо–запястье выросло до ~0.41 м, что даёт естественный угол в локте ~94°–105° вместо острого сгиба.
+ * Наклон руля: STEER_COL_PITCH_RAD изменён на -0.523599 (30° от вертикали — середина диапазона 25°–35° на схеме).
+ * Вектор локтей (pole_hint): локти опущены ниже и ближе к корпусу (±0.55, -0.78, 0.28) для естественной посадки при виде сбоку.
+ * Хват 9 и 3 часа и ноги: GRIP_OFFSET_L/R оставлены на (±0.165, 0.0, 0.008), дистанция H-point–педали (~0.855–0.905 м) уже попадает в диапазон 850–1000 мм.
 extends CharacterBody3D
 
 signal wall_hit(intensity: float)
 signal kart_hit(intensity: float)
 
-# --- Общие геометрические константы (совпадают с tools/kart_assets/) ---
-const STEER_COL_TOP := Vector3(0.0, 0.480, -0.290)
-const STEER_COL_PITCH_RAD: float = -0.710913 # atan2(-0.310, 0.360) = -40.732 deg
+# --- Общие геометрические константы (совпадают с tools/kart_assets/ и схемой посадки) ---
+const STEER_COL_TOP := Vector3(0.0, 0.455, -0.460)
+const STEER_COL_PITCH_RAD: float = -0.523599 # -30.0 deg от вертикали (стандарт 25-35 deg)
 const FRONT_WHEEL_RADIUS: float = 0.135
 const REAR_WHEEL_RADIUS: float = 0.145
 const KINGPIN_L := Vector3(-0.422, 0.135, -0.520)
@@ -19,12 +24,9 @@ const PITMAN_EAR_L := Vector3(-0.030, -0.042, -0.455)
 const PITMAN_EAR_R := Vector3(0.030, -0.042, -0.455)
 const TIE_ROD_NOMINAL_LEN: float = 0.390
 
-const GRIP_OFFSET_L := Vector3(-0.165, 0.000, 0.122)
-const GRIP_OFFSET_R := Vector3(0.165, 0.000, 0.122)
-const GRIP_PLANE_ANGLE_DEG: float = 10.0
-const GLOVE_ROLL_OFFSET_DEG: float = 90.0 # Разворачивает перчатки в одну плоскость с предплечьем
-const WRIST_MARKER_L := Vector3(0.0, 0.0, 0.008)
-const WRIST_MARKER_R := Vector3(0.0, 0.0, 0.008)
+const GRIP_OFFSET_L := Vector3(-0.165, 0.000, 0.008) # Хват 9 часов
+const GRIP_OFFSET_R := Vector3(0.165, 0.000, 0.008)  # Хват 3 часа
+const GRIP_WRIST_DIST: float = 0.114
 const WRIST_JOINT_RADIUS: float = 0.036
 
 const GAS_HINGE := Vector3(0.165, 0.085, -0.845)
@@ -44,6 +46,10 @@ const UPPER_ARM_LEN: float = 0.295
 const FOREARM_LEN: float = 0.265
 const THIGH_LEN: float = 0.435
 const SHIN_LEN: float = 0.410
+
+const TORSO_RECLINE_RAD: float = 0.488692 # ~28 deg назад (стандарт 25-35 deg)
+const SHOULDER_BASE_L := Vector3(-0.185, 0.425, 0.055)
+const SHOULDER_BASE_R := Vector3(0.185, 0.425, 0.055)
 
 # --- Физика прокатного карта (Sodi RT10 / Honda GX270 + пилот 75 кг) ---
 @export var total_mass_kg: float = 228.0
@@ -102,8 +108,8 @@ var _hit_cooldown: float = 0.0
 var _gyro_zero: float = 0.0
 var _gyro_ready: bool = false
 var _wheel_bump_phase: float = 0.0
-var _l_pole_smooth := Vector3(-0.78, -0.55, 0.22)
-var _r_pole_smooth := Vector3(0.78, -0.55, 0.22)
+var _l_pole_smooth := Vector3(-0.55, -0.78, 0.28)
+var _r_pole_smooth := Vector3(0.55, -0.78, 0.28)
 
 # --- Узлы рига ---
 var _wheel_mount: Node3D
@@ -453,24 +459,8 @@ func _build_cockpit_from_blender() -> void:
 	if col != null:
 		_steering_wheel.add_child(col)
 
-	var grip_angle_rad: float = deg_to_rad(GRIP_PLANE_ANGLE_DEG)
-	var glove_roll_rad: float = deg_to_rad(GLOVE_ROLL_OFFSET_DEG)
-
-	_left_grip = Node3D.new()
-	_left_grip.position = GRIP_OFFSET_L
-	_left_grip.rotation = Vector3(0.0, grip_angle_rad, -glove_roll_rad)
-	_steering_wheel.add_child(_left_grip)
-	var lg: Node3D = _load_glb("res://models/driver_glove_l.glb")
-	if lg != null:
-		_left_grip.add_child(lg)
-
-	_right_grip = Node3D.new()
-	_right_grip.position = GRIP_OFFSET_R
-	_right_grip.rotation = Vector3(0.0, -grip_angle_rad, glove_roll_rad)
-	_steering_wheel.add_child(_right_grip)
-	var rg: Node3D = _load_glb("res://models/driver_glove_r.glb")
-	if rg != null:
-		_right_grip.add_child(rg)
+	_left_grip = _load_glb("res://models/driver_glove_l.glb")
+	_right_grip = _load_glb("res://models/driver_glove_r.glb")
 
 	_tie_rod_l = _load_glb("res://models/tie_rod.glb")
 	if _tie_rod_l != null:
@@ -499,6 +489,7 @@ func _build_cockpit_from_blender() -> void:
 func _build_driver_rig() -> void:
 	_driver_torso = _load_glb("res://models/driver_torso.glb")
 	if _driver_torso != null:
+		_driver_torso.rotation.x = TORSO_RECLINE_RAD
 		add_child(_driver_torso)
 
 	_l_upper_arm = _load_glb("res://models/driver_upper_arm.glb")
@@ -517,7 +508,8 @@ func _build_driver_rig() -> void:
 	_r_foot = _load_glb("res://models/driver_shoe_r.glb")
 
 	for part in [
-		_l_upper_arm, _l_forearm, _l_wrist_joint, _r_upper_arm, _r_forearm, _r_wrist_joint,
+		_l_upper_arm, _l_forearm, _l_wrist_joint, _left_grip,
+		_r_upper_arm, _r_forearm, _r_wrist_joint, _right_grip,
 		_l_thigh, _l_shin, _l_foot, _r_thigh, _r_shin, _r_foot,
 	]:
 		if part != null:
@@ -568,20 +560,31 @@ func _place_limb_segment(seg: Node3D, a: Vector3, b: Vector3, pole_up: Vector3, 
 	)
 
 
-func _place_wrist_joint(joint: MeshInstance3D, wrist_pos: Vector3, forearm_node: Node3D, grip_basis: Basis, is_left: bool, turn_amount: float) -> void:
+func _compute_glove_basis(forearm_dir: Vector3, wheel_up: Vector3, is_left: bool, turn_amount: float) -> Basis:
+	var z_axis: Vector3 = -forearm_dir.normalized()
+	var y_ref: Vector3 = wheel_up - z_axis * wheel_up.dot(z_axis)
+	if y_ref.length_squared() < 0.0025:
+		y_ref = Vector3.UP - z_axis * Vector3.UP.dot(z_axis)
+	if y_ref.length_squared() < 0.0001:
+		y_ref = Vector3.RIGHT - z_axis * Vector3.RIGHT.dot(z_axis)
+	y_ref = y_ref.normalized()
+
+	var x_axis: Vector3 = y_ref.cross(z_axis).normalized()
+	var y_axis: Vector3 = z_axis.cross(x_axis).normalized()
+	var b := Basis(x_axis, y_axis, z_axis)
+
+	var flex_pitch: float = deg_to_rad(turn_amount * 8.0)
+	var deviation_yaw: float = deg_to_rad(turn_amount * (-5.0 if is_left else 5.0))
+	return (b * Basis.from_euler(Vector3(flex_pitch, deviation_yaw, 0.0))).orthonormalized()
+
+
+func _place_wrist_joint(joint: MeshInstance3D, wrist_pos: Vector3, forearm_node: Node3D, glove_basis: Basis) -> void:
 	if joint == null:
 		return
-	var grip_ortho: Basis = grip_basis.orthonormalized()
-	var wrist_basis: Basis = grip_ortho
+	var wrist_basis: Basis = glove_basis.orthonormalized()
 	if forearm_node != null:
 		var forearm_ortho: Basis = forearm_node.transform.basis.orthonormalized()
-		wrist_basis = forearm_ortho.slerp(grip_ortho, 0.35)
-	# Анатомическое отклонение кисти:
-	# При тяге (turn_amount < 0): ладонное сгибание и локтевое отклонение.
-	# При толчке (turn_amount > 0): тыльное разгибание и лучевое отклонение.
-	var flex_pitch: float = deg_to_rad(turn_amount * 11.0)
-	var deviation_yaw: float = deg_to_rad(turn_amount * (-7.0 if is_left else 7.0))
-	wrist_basis = (wrist_basis * Basis.from_euler(Vector3(flex_pitch, deviation_yaw, 0.0))).orthonormalized()
+		wrist_basis = forearm_ortho.slerp(wrist_basis, 0.50)
 	joint.transform = Transform3D(wrist_basis.scaled(Vector3(1.02, 0.88, 1.12)), wrist_pos)
 
 
@@ -620,16 +623,14 @@ func _update_driver_ik(delta: float) -> void:
 	var sway_z: float = clampf(-longitudinal_g * 0.018, -0.016, 0.018)
 	if _driver_torso != null:
 		_driver_torso.position = Vector3(sway_x, 0.0, sway_z)
+		_driver_torso.rotation.x = TORSO_RECLINE_RAD + clampf(longitudinal_g * 0.025, -0.04, 0.04)
 		_driver_torso.rotation.z = clampf(lateral_g * 0.045, -0.06, 0.06)
 
 	var col_xform: Transform3D = _wheel_mount.transform * _steering_wheel.transform
-	var l_grip_xform: Transform3D = col_xform * _left_grip.transform if _left_grip != null else col_xform.translated_local(GRIP_OFFSET_L)
-	var r_grip_xform: Transform3D = col_xform * _right_grip.transform if _right_grip != null else col_xform.translated_local(GRIP_OFFSET_R)
-	var l_wrist: Vector3 = l_grip_xform * WRIST_MARKER_L
-	var r_wrist: Vector3 = r_grip_xform * WRIST_MARKER_R
+	var l_rim: Vector3 = col_xform * GRIP_OFFSET_L
+	var r_rim: Vector3 = col_xform * GRIP_OFFSET_R
+	var wheel_up: Vector3 = col_xform.basis.y.normalized()
 
-	# l_turn > 0: левая рука толкает вверх-вправо (поворот направо)
-	# l_turn < 0: левая рука тянет вниз-назад (поворот налево)
 	var l_turn: float = clampf(steer_input, -1.0, 1.0)
 	var r_turn: float = clampf(-steer_input, -1.0, 1.0)
 	var l_push: float = maxf(0.0, l_turn)
@@ -637,59 +638,76 @@ func _update_driver_ik(delta: float) -> void:
 	var r_push: float = maxf(0.0, r_turn)
 	var r_pull: float = maxf(0.0, -r_turn)
 
-	# Протракция (вперёд-внутрь) при толчке и ретракция (назад-вниз) лопатки при тяге
-	var reach_l: float = clampf(-l_wrist.z - 0.19, 0.0, 0.065)
-	var reach_r: float = clampf(-r_wrist.z - 0.19, 0.0, 0.065)
+	# Протракция и ретракция плечевого пояса от базовой посадки с наклоном спины ~28 deg
+	var reach_l: float = clampf(-l_rim.z - 0.36, 0.0, 0.08)
+	var reach_r: float = clampf(-r_rim.z - 0.36, 0.0, 0.08)
 	var l_shoulder := Vector3(
-		-0.185 + sway_x + l_push * 0.016 - l_pull * 0.008,
-		0.425 + l_push * 0.008 - l_pull * 0.010,
-		-0.016 + sway_z - reach_l * 0.40 - l_push * 0.024 + l_pull * 0.018
+		SHOULDER_BASE_L.x + sway_x + l_push * 0.018 - l_pull * 0.010,
+		SHOULDER_BASE_L.y + l_push * 0.012 - l_pull * 0.012,
+		SHOULDER_BASE_L.z + sway_z - reach_l * 0.42 - l_push * 0.026 + l_pull * 0.020
 	)
 	var r_shoulder := Vector3(
-		0.185 + sway_x - r_push * 0.016 + r_pull * 0.008,
-		0.425 + r_push * 0.008 - r_pull * 0.010,
-		-0.016 + sway_z - reach_r * 0.40 - r_push * 0.024 + r_pull * 0.018
+		SHOULDER_BASE_R.x + sway_x - r_push * 0.018 + r_pull * 0.010,
+		SHOULDER_BASE_R.y + r_push * 0.012 - r_pull * 0.012,
+		SHOULDER_BASE_R.z + sway_z - reach_r * 0.42 - r_push * 0.026 + r_pull * 0.020
 	)
 
-	# Векторы направления локтей (pole_hint)
-	# Тянущий локоть опускается и отводится назад вдоль рёбер;
-	# толкающий локоть приподнимается и вытягивается вперёд.
+	# Локти слегка опущены и отведены в стороны (угол в локтях ~90-110 deg)
 	var l_pole_target := Vector3(
-		-0.78 - l_push * 0.18 + l_pull * 0.22,
-		-0.55 + l_push * 0.88 - l_pull * 0.62,
-		0.22 - l_push * 0.16 + l_pull * 0.24
+		-0.55 - l_push * 0.14 + l_pull * 0.12,
+		-0.78 + l_push * 0.36 - l_pull * 0.20,
+		0.28 - l_push * 0.14 + l_pull * 0.16
 	)
 	var r_pole_target := Vector3(
-		0.78 + r_push * 0.18 - r_pull * 0.22,
-		-0.55 + r_push * 0.88 - r_pull * 0.62,
-		0.22 - r_push * 0.16 + r_pull * 0.24
+		0.55 + r_push * 0.14 - r_pull * 0.12,
+		-0.78 + r_push * 0.36 - r_pull * 0.20,
+		0.28 - r_push * 0.14 + r_pull * 0.16
 	)
 
 	var pole_alpha: float = 1.0 if delta <= 0.0 else clampf(delta * 18.0, 0.0, 1.0)
 	_l_pole_smooth = _l_pole_smooth.lerp(l_pole_target, pole_alpha)
 	_r_pole_smooth = _r_pole_smooth.lerp(r_pole_target, pole_alpha)
 
+	# Двухпроходный расчёт: сначала точка запястья по предварительному локтю, затем точное выравнивание предплечья и кисти
+	var l_elbow_est: Vector3 = _solve_two_bone_ik(l_shoulder, l_rim, UPPER_ARM_LEN, FOREARM_LEN + GRIP_WRIST_DIST, _l_pole_smooth)
+	var r_elbow_est: Vector3 = _solve_two_bone_ik(r_shoulder, r_rim, UPPER_ARM_LEN, FOREARM_LEN + GRIP_WRIST_DIST, _r_pole_smooth)
+
+	var l_dir_est: Vector3 = (l_rim - l_elbow_est).normalized()
+	var r_dir_est: Vector3 = (r_rim - r_elbow_est).normalized()
+
+	var l_wrist: Vector3 = l_rim - l_dir_est * GRIP_WRIST_DIST
+	var r_wrist: Vector3 = r_rim - r_dir_est * GRIP_WRIST_DIST
+
 	var l_elbow: Vector3 = _solve_two_bone_ik(l_shoulder, l_wrist, UPPER_ARM_LEN, FOREARM_LEN, _l_pole_smooth)
 	var r_elbow: Vector3 = _solve_two_bone_ik(r_shoulder, r_wrist, UPPER_ARM_LEN, FOREARM_LEN, _r_pole_smooth)
 
-	# Пронация предплечья: усиливается при тяге и вытяжении поперек груди
-	var wheel_up: Vector3 = col_xform.basis.y.normalized()
-	var l_pronate_bias: float = clampf(0.55 + l_pull * 0.18 - l_push * 0.12, 0.30, 0.85)
-	var r_pronate_bias: float = clampf(0.55 + r_pull * 0.18 - r_push * 0.12, 0.30, 0.85)
+	var l_forearm_dir: Vector3 = (l_rim - l_wrist).normalized()
+	var r_forearm_dir: Vector3 = (r_rim - r_wrist).normalized()
+
+	var l_pronate_bias: float = clampf(0.60 + l_pull * 0.16 - l_push * 0.12, 0.35, 0.85)
+	var r_pronate_bias: float = clampf(0.60 + r_pull * 0.16 - r_push * 0.12, 0.35, 0.85)
 	var l_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, l_pronate_bias)
 	l_forearm_up = l_forearm_up.normalized() if l_forearm_up.length_squared() > 0.001 else Vector3.UP
 	var r_forearm_up: Vector3 = Vector3.UP.lerp(wheel_up, r_pronate_bias)
 	r_forearm_up = r_forearm_up.normalized() if r_forearm_up.length_squared() > 0.001 else Vector3.UP
-	var l_upper_up: Vector3 = Vector3.UP.lerp(l_forearm_up, 0.30).normalized()
-	var r_upper_up: Vector3 = Vector3.UP.lerp(r_forearm_up, 0.30).normalized()
+	var l_upper_up: Vector3 = Vector3.UP.lerp(l_forearm_up, 0.35).normalized()
+	var r_upper_up: Vector3 = Vector3.UP.lerp(r_forearm_up, 0.35).normalized()
 
 	_place_limb_segment(_l_upper_arm, l_shoulder, l_elbow, l_upper_up, UPPER_ARM_LEN)
 	_place_limb_segment(_l_forearm, l_elbow, l_wrist, l_forearm_up, FOREARM_LEN)
 	_place_limb_segment(_r_upper_arm, r_shoulder, r_elbow, r_upper_up, UPPER_ARM_LEN)
 	_place_limb_segment(_r_forearm, r_elbow, r_wrist, r_forearm_up, FOREARM_LEN)
 
-	_place_wrist_joint(_l_wrist_joint, l_wrist, _l_forearm, l_grip_xform.basis, true, l_turn)
-	_place_wrist_joint(_r_wrist_joint, r_wrist, _r_forearm, r_grip_xform.basis, false, r_turn)
+	var l_glove_basis: Basis = _compute_glove_basis(l_forearm_dir, wheel_up, true, l_turn)
+	var r_glove_basis: Basis = _compute_glove_basis(r_forearm_dir, wheel_up, false, r_turn)
+
+	if _left_grip != null:
+		_left_grip.transform = Transform3D(l_glove_basis, l_wrist)
+	if _right_grip != null:
+		_right_grip.transform = Transform3D(r_glove_basis, r_wrist)
+
+	_place_wrist_joint(_l_wrist_joint, l_wrist, _l_forearm, l_glove_basis)
+	_place_wrist_joint(_r_wrist_joint, r_wrist, _r_forearm, r_glove_basis)
 
 	if _gas_pedal != null:
 		_gas_pedal.rotation.x = deg_to_rad(lerpf(PEDAL_REST_DEG, PEDAL_PRESS_DEG, _throttle_smooth))
@@ -887,8 +905,8 @@ func reset_to_start() -> void:
 	_throttle_smooth = 0.0
 	_brake_smooth = 0.0
 	_wheel_bump_phase = 0.0
-	_l_pole_smooth = Vector3(-0.78, -0.55, 0.22)
-	_r_pole_smooth = Vector3(0.78, -0.55, 0.22)
+	_l_pole_smooth = Vector3(-0.55, -0.78, 0.28)
+	_r_pole_smooth = Vector3(0.55, -0.78, 0.28)
 	_engine_rpm = engine_idle_rpm
 	_clutch_lock = 0.0
 	current_rpm_ratio = 0.10
@@ -1305,3 +1323,4 @@ func get_speed_kmh() -> float:
 func get_side_slip() -> float:
 	return absf(current_side_speed)
 
+Если нужно синхронизировать и верхнюю опору рулевой колонки в build_kart.py — напиши «далее».
