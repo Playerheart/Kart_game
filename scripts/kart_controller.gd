@@ -22,7 +22,7 @@ const TIE_ROD_NOMINAL_LEN: float = 0.390
 
 const GRIP_OFFSET_L := Vector3(-0.165, 0.000, 0.008) # Хват 9 часов
 const GRIP_OFFSET_R := Vector3(0.165, 0.000, 0.008)  # Хват 3 часа
-const GRIP_WRIST_DIST: float = 0.114
+const GRIP_WRIST_DIST: float = 0.092
 const WRIST_JOINT_RADIUS: float = 0.036
 
 const GAS_HINGE := Vector3(0.165, 0.085, -0.845)
@@ -109,6 +109,7 @@ var _r_pole_smooth := Vector3(0.55, -0.78, 0.28)
 
 # --- Узлы рига ---
 var _wheel_mount: Node3D
+var _steering_column_mount: Node3D
 var _steering_wheel: Node3D
 var _left_grip: Node3D
 var _right_grip: Node3D
@@ -439,21 +440,23 @@ func _build_cockpit_from_blender() -> void:
 	if wr_r != null:
 		_rear_spin_r.add_child(wr_r)
 
+	# Рулевая колонка крепится к раме под углом -30 deg; руль сидит на её верхнем фланце
 	_wheel_mount = Node3D.new()
 	_wheel_mount.position = STEER_COL_TOP
 	_wheel_mount.rotation.x = STEER_COL_PITCH_RAD
 	add_child(_wheel_mount)
 
-	_steering_wheel = Node3D.new()
-	_wheel_mount.add_child(_steering_wheel)
+	_steering_column_mount = Node3D.new()
+	_wheel_mount.add_child(_steering_column_mount)
+	var col: Node3D = _load_glb("res://models/steering_column.glb")
+	if col != null:
+		_steering_column_mount.add_child(col)
 
+	_steering_wheel = Node3D.new()
+	_steering_column_mount.add_child(_steering_wheel)
 	var sw: Node3D = _load_glb("res://models/steering_wheel.glb")
 	if sw != null:
 		_steering_wheel.add_child(sw)
-
-	var col: Node3D = _load_glb("res://models/steering_column.glb")
-	if col != null:
-		_steering_wheel.add_child(col)
 
 	_left_grip = _load_glb("res://models/driver_glove_l.glb")
 	_right_grip = _load_glb("res://models/driver_glove_r.glb")
@@ -556,27 +559,17 @@ func _place_limb_segment(seg: Node3D, a: Vector3, b: Vector3, pole_up: Vector3, 
 	)
 
 
-func _compute_glove_basis(forearm_dir: Vector3, wheel_up: Vector3, wheel_normal: Vector3, is_left: bool, turn_amount: float) -> Basis:
-	var dir_arm: Vector3 = forearm_dir.normalized()
-	# Плавающее выравнивание кисти вдоль плоскости обода без изменения позиции запястья/предплечья
-	var rim_forward: Vector3 = -wheel_normal.normalized()
-	var grip_dir: Vector3 = dir_arm.lerp(rim_forward, 0.42).normalized()
-	var z_axis: Vector3 = -grip_dir
+func _compute_glove_basis(wheel_basis: Basis, wheel_up: Vector3, wheel_normal: Vector3, is_left: bool, turn_amount: float) -> Basis:
+	# Жёстко ориентируем перчатку по плоскости обода, чтобы хват не отрывался при повороте
+	var rim_tangent_y: Vector3 = wheel_up.normalized()
+	var rim_z: Vector3 = wheel_normal.normalized()
+	var rim_x: Vector3 = rim_tangent_y.cross(rim_z).normalized()
+	var b := Basis(rim_x, rim_tangent_y, rim_z)
 
-	var y_ref: Vector3 = wheel_up - z_axis * wheel_up.dot(z_axis)
-	if y_ref.length_squared() < 0.0025:
-		y_ref = Vector3.UP - z_axis * Vector3.UP.dot(z_axis)
-	if y_ref.length_squared() < 0.0001:
-		y_ref = Vector3.RIGHT - z_axis * Vector3.RIGHT.dot(z_axis)
-	y_ref = y_ref.normalized()
-
-	var x_axis: Vector3 = y_ref.cross(z_axis).normalized()
-	var y_axis: Vector3 = z_axis.cross(x_axis).normalized()
-	var b := Basis(x_axis, y_axis, z_axis)
-
-	var flex_pitch: float = deg_to_rad(turn_amount * 5.0)
-	var deviation_yaw: float = deg_to_rad(turn_amount * (-3.5 if is_left else 3.5))
-	return (b * Basis.from_euler(Vector3(flex_pitch, deviation_yaw, 0.0))).orthonormalized()
+	var roll_grip: float = deg_to_rad(14.0 if is_left else -14.0)
+	var flex_pitch: float = deg_to_rad(turn_amount * 4.0)
+	var base_yaw: float = deg_to_rad(-18.0 if is_left else 18.0)
+	return (wheel_basis * Basis.from_euler(Vector3(flex_pitch, base_yaw, roll_grip))).orthonormalized()
 
 
 func _place_wrist_joint(joint: MeshInstance3D, wrist_pos: Vector3, forearm_node: Node3D, glove_basis: Basis) -> void:
@@ -585,7 +578,7 @@ func _place_wrist_joint(joint: MeshInstance3D, wrist_pos: Vector3, forearm_node:
 	var wrist_basis: Basis = glove_basis.orthonormalized()
 	if forearm_node != null:
 		var forearm_ortho: Basis = forearm_node.transform.basis.orthonormalized()
-		wrist_basis = forearm_ortho.slerp(wrist_basis, 0.50)
+		wrist_basis = forearm_ortho.slerp(wrist_basis, 0.35)
 	joint.transform = Transform3D(wrist_basis.scaled(Vector3(1.02, 0.88, 1.12)), wrist_pos)
 
 
@@ -605,9 +598,10 @@ func _place_tie_rod(rod: Node3D, p_a: Vector3, p_b: Vector3) -> void:
 
 
 func _update_steering_linkage() -> void:
-	if _wheel_mount == null or _steering_wheel == null or _front_pivot_l == null or _front_pivot_r == null:
+	if _wheel_mount == null or _steering_column_mount == null or _front_pivot_l == null or _front_pivot_r == null:
 		return
-	var col_xform: Transform3D = _wheel_mount.transform * _steering_wheel.transform
+	# Сошка вращается вместе с колонкой, без дополнительного проворота самого обода
+	var col_xform: Transform3D = _wheel_mount.transform * Transform3D(Basis(_steering_column_mount.transform.basis), Vector3.ZERO)
 	var pitman_l: Vector3 = col_xform * PITMAN_EAR_L
 	var pitman_r: Vector3 = col_xform * PITMAN_EAR_R
 	var knuckle_l: Vector3 = _front_pivot_l.transform * KNUCKLE_BJ_IN_PIVOT_L
@@ -627,11 +621,11 @@ func _update_driver_ik(delta: float) -> void:
 		_driver_torso.rotation.x = TORSO_RECLINE_RAD + clampf(longitudinal_g * 0.025, -0.04, 0.04)
 		_driver_torso.rotation.z = clampf(lateral_g * 0.045, -0.06, 0.06)
 
-	var col_xform: Transform3D = _wheel_mount.transform * _steering_wheel.transform
-	var l_rim: Vector3 = col_xform * GRIP_OFFSET_L
-	var r_rim: Vector3 = col_xform * GRIP_OFFSET_R
-	var wheel_up: Vector3 = col_xform.basis.y.normalized()
-	var wheel_normal: Vector3 = col_xform.basis.z.normalized()
+	var wheel_xform: Transform3D = _wheel_mount.transform * _steering_column_mount.transform * _steering_wheel.transform
+	var l_rim: Vector3 = wheel_xform * GRIP_OFFSET_L
+	var r_rim: Vector3 = wheel_xform * GRIP_OFFSET_R
+	var wheel_up: Vector3 = wheel_xform.basis.y.normalized()
+	var wheel_normal: Vector3 = wheel_xform.basis.z.normalized()
 
 	var l_turn: float = clampf(steer_input, -1.0, 1.0)
 	var r_turn: float = clampf(-steer_input, -1.0, 1.0)
@@ -640,7 +634,6 @@ func _update_driver_ik(delta: float) -> void:
 	var r_push: float = maxf(0.0, r_turn)
 	var r_pull: float = maxf(0.0, -r_turn)
 
-	# Протракция и ретракция плечевого пояса от базовой посадки с наклоном спины ~28 deg
 	var reach_l: float = clampf(-l_rim.z - 0.36, 0.0, 0.08)
 	var reach_r: float = clampf(-r_rim.z - 0.36, 0.0, 0.08)
 	var l_shoulder := Vector3(
@@ -654,7 +647,6 @@ func _update_driver_ik(delta: float) -> void:
 		SHOULDER_BASE_R.z + sway_z - reach_r * 0.42 - r_push * 0.026 + r_pull * 0.020
 	)
 
-	# Локти слегка опущены и отведены в стороны (угол в локтях ~90-110 deg)
 	var l_pole_target := Vector3(
 		-0.55 - l_push * 0.14 + l_pull * 0.12,
 		-0.78 + l_push * 0.36 - l_pull * 0.20,
@@ -670,21 +662,12 @@ func _update_driver_ik(delta: float) -> void:
 	_l_pole_smooth = _l_pole_smooth.lerp(l_pole_target, pole_alpha)
 	_r_pole_smooth = _r_pole_smooth.lerp(r_pole_target, pole_alpha)
 
-	# Двухпроходный расчёт: сначала точка запястья по предварительному локтю, затем точное выравнивание предплечья и кисти
-	var l_elbow_est: Vector3 = _solve_two_bone_ik(l_shoulder, l_rim, UPPER_ARM_LEN, FOREARM_LEN + GRIP_WRIST_DIST, _l_pole_smooth)
-	var r_elbow_est: Vector3 = _solve_two_bone_ik(r_shoulder, r_rim, UPPER_ARM_LEN, FOREARM_LEN + GRIP_WRIST_DIST, _r_pole_smooth)
-
-	var l_dir_est: Vector3 = (l_rim - l_elbow_est).normalized()
-	var r_dir_est: Vector3 = (r_rim - r_elbow_est).normalized()
-
-	var l_wrist: Vector3 = l_rim - l_dir_est * GRIP_WRIST_DIST
-	var r_wrist: Vector3 = r_rim - r_dir_est * GRIP_WRIST_DIST
+	# Запястье привязано к точке хвата на ободе с направлением от плеча/центра обода
+	var l_wrist: Vector3 = l_rim + (l_shoulder - l_rim).normalized() * GRIP_WRIST_DIST
+	var r_wrist: Vector3 = r_rim + (r_shoulder - r_rim).normalized() * GRIP_WRIST_DIST
 
 	var l_elbow: Vector3 = _solve_two_bone_ik(l_shoulder, l_wrist, UPPER_ARM_LEN, FOREARM_LEN, _l_pole_smooth)
 	var r_elbow: Vector3 = _solve_two_bone_ik(r_shoulder, r_wrist, UPPER_ARM_LEN, FOREARM_LEN, _r_pole_smooth)
-
-	var l_forearm_dir: Vector3 = (l_rim - l_wrist).normalized()
-	var r_forearm_dir: Vector3 = (r_rim - r_wrist).normalized()
 
 	var l_pronate_bias: float = clampf(0.60 + l_pull * 0.16 - l_push * 0.12, 0.35, 0.85)
 	var r_pronate_bias: float = clampf(0.60 + r_pull * 0.16 - r_push * 0.12, 0.35, 0.85)
@@ -700,13 +683,16 @@ func _update_driver_ik(delta: float) -> void:
 	_place_limb_segment(_r_upper_arm, r_shoulder, r_elbow, r_upper_up, UPPER_ARM_LEN)
 	_place_limb_segment(_r_forearm, r_elbow, r_wrist, r_forearm_up, FOREARM_LEN)
 
-	var l_glove_basis: Basis = _compute_glove_basis(l_forearm_dir, wheel_up, wheel_normal, true, l_turn)
-	var r_glove_basis: Basis = _compute_glove_basis(r_forearm_dir, wheel_up, wheel_normal, false, r_turn)
+	var l_glove_basis: Basis = _compute_glove_basis(wheel_xform.basis, wheel_up, wheel_normal, true, l_turn)
+	var r_glove_basis: Basis = _compute_glove_basis(wheel_xform.basis, wheel_up, wheel_normal, false, r_turn)
+
+	var l_glove_pos: Vector3 = l_rim - (l_glove_basis * Vector3(0.0, 0.0, 0.025))
+	var r_glove_pos: Vector3 = r_rim - (r_glove_basis * Vector3(0.0, 0.0, 0.025))
 
 	if _left_grip != null:
-		_left_grip.transform = Transform3D(l_glove_basis, l_wrist)
+		_left_grip.transform = Transform3D(l_glove_basis, l_glove_pos)
 	if _right_grip != null:
-		_right_grip.transform = Transform3D(r_glove_basis, r_wrist)
+		_right_grip.transform = Transform3D(r_glove_basis, r_glove_pos)
 
 	_place_wrist_joint(_l_wrist_joint, l_wrist, _l_forearm, l_glove_basis)
 	_place_wrist_joint(_r_wrist_joint, r_wrist, _r_forearm, r_glove_basis)
