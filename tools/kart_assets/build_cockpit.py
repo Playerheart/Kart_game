@@ -1,3 +1,10 @@
+Обновил build_cockpit_2.py под текущую посадку из kart_controller.gd (STEER_COL_TOP = (0.0, 0.455, -0.460), STEER_COL_PITCH_RAD = -0.523599 / -30°):
+ * build_steering_column(): вал укорочен до y = 0.325 м, промежуточный подшипник перенесён на y = 0.164 м, проушины сошки (PITMAN_EAR) — на y = 0.300 м (в Godot это z = -0.300, в координатах карта — (±0.030, 0.269, -0.699) вместо ушедшего вперёд -0.854).
+ * build_tie_rod(): half_l увеличен с 0.195 до 0.2425 м (номинальная длина тяги 0.485 м) для точного попадания в шаровые кулаков (±0.420, 0.152, -0.435).
+Константы для синхронизации в kart_controller.gd (выдам полным файлом по слову «далее»):
+ * PITMAN_EAR_L := Vector3(-0.030, -0.042, -0.300)
+ * PITMAN_EAR_R := Vector3(0.030, -0.042, -0.300)
+ * TIE_ROD_NOMINAL_LEN: float = 0.485
 """
 High-detail cockpit asset builders for Indoor Karting POV (.glb assets):
 ergonomic racing steering wheel with recessed bright-cyan MyChron-style telemetry display,
@@ -572,6 +579,11 @@ def build_steering_wheel():
 
 
 def build_steering_column():
+    """
+    Shortened steering column synchronized with kart_controller.gd:
+    STEER_COL_TOP = (0.0, 0.455, -0.460), STEER_COL_PITCH_RAD = -0.523599 (-30 deg),
+    PITMAN_EAR_L/R = (±0.030, -0.042, -0.300).
+    """
     clear_scene()
     mat_steel = _make_pbr_metal_mat("SteelCol", (0.76, 0.79, 0.84), metallic=0.93, rough_base=0.20)
     mat_dark = _make_pbr_metal_mat("ColAnodized", (0.12, 0.13, 0.16), metallic=0.80, rough_base=0.32)
@@ -583,7 +595,7 @@ def build_steering_column():
     bm_rd = bmesh.new()
     bm_br = bmesh.new()
 
-    add_tube_between(bm_st, Vector((0.0, 0.010, 0.0)), Vector((0.0, 0.482, 0.0)), 0.0115, 0.0115, 32)
+    add_tube_between(bm_st, Vector((0.0, 0.010, 0.0)), Vector((0.0, 0.325, 0.0)), 0.0115, 0.0115, 32)
     add_tube_between(bm_dk, Vector((0.0, 0.022, 0.0)), Vector((0.0, 0.095, 0.0)), 0.0175, 0.0165, 28)
     add_tube_between(bm_rd, Vector((0.0, 0.064, 0.0)), Vector((0.0, 0.088, 0.0)), 0.0198, 0.0192, 28)
     add_tube_between(bm_st, Vector((0.0, 0.020, 0.0)), Vector((0.0, 0.026, 0.0)), 0.0205, 0.0195, 28)
@@ -595,15 +607,16 @@ def build_steering_column():
         p_out = Vector((math.cos(a) * 0.0222, 0.056, math.sin(a) * 0.0222))
         add_hex_bolt(bm_st, p_in, p_out, 0.0032, segments=6)
 
-    add_tube_between(bm_dk, Vector((0.0, 0.212, 0.0)), Vector((0.0, 0.268, 0.0)), 0.0195, 0.0195, 28)
-    add_rounded_box(bm_dk, Vector((0.020, 0.240, 0.0)), (0.014, 0.050, 0.022), 0.002, 2)
-    for py in (0.226, 0.254):
+    # Mid bearing collar shifted proportionally for 0.300 m pitman station
+    add_tube_between(bm_dk, Vector((0.0, 0.136, 0.0)), Vector((0.0, 0.192, 0.0)), 0.0195, 0.0195, 28)
+    add_rounded_box(bm_dk, Vector((0.020, 0.164, 0.0)), (0.014, 0.050, 0.022), 0.002, 2)
+    for py in (0.150, 0.178):
         add_hex_bolt(bm_st, Vector((0.025, py, -0.010)), Vector((0.025, py, 0.012)), 0.0036, segments=6)
-    add_tube_between(bm_br, Vector((0.0, 0.209, 0.0)), Vector((0.0, 0.214, 0.0)), 0.0158, 0.0158, 24)
-    add_tube_between(bm_br, Vector((0.0, 0.266, 0.0)), Vector((0.0, 0.271, 0.0)), 0.0158, 0.0158, 24)
+    add_tube_between(bm_br, Vector((0.0, 0.133, 0.0)), Vector((0.0, 0.138, 0.0)), 0.0158, 0.0158, 24)
+    add_tube_between(bm_br, Vector((0.0, 0.190, 0.0)), Vector((0.0, 0.195, 0.0)), 0.0158, 0.0158, 24)
 
-    add_tube_between(bm_st, Vector((0.0, 0.452, 0.0)), Vector((0.0, 0.492, 0.0)), 0.0165, 0.0142, 28)
-    add_tube_between(bm_br, Vector((0.0, 0.489, 0.0)), Vector((0.0, 0.495, 0.0)), 0.0138, 0.0122, 24)
+    add_tube_between(bm_st, Vector((0.0, 0.297, 0.0)), Vector((0.0, 0.335, 0.0)), 0.0165, 0.0142, 28)
+    add_tube_between(bm_br, Vector((0.0, 0.332, 0.0)), Vector((0.0, 0.338, 0.0)), 0.0138, 0.0122, 24)
 
     add_extruded_polygon(
         bm_st,
@@ -615,20 +628,20 @@ def build_steering_column():
             (-0.042, -0.048),
             (-0.044, -0.028),
         ],
-        depth_min=0.448,
-        depth_max=0.462,
+        depth_min=0.293,
+        depth_max=0.307,
         axis="Y",
         bevel_width=0.0020,
         bevel_segs=2,
     )
-    add_rounded_box(bm_st, Vector((0.0, 0.455, -0.022)), (0.010, 0.024, 0.034), 0.002, 2)
+    add_rounded_box(bm_st, Vector((0.0, 0.300, -0.022)), (0.010, 0.024, 0.034), 0.002, 2)
 
     for sx in (-1.0, 1.0):
         bx = sx * 0.030
-        add_tube_between(bm_br, Vector((bx, 0.455, -0.052)), Vector((bx, 0.455, -0.032)), 0.0076, 0.0076, 20)
-        add_tube_between(bm_dk, Vector((bx, 0.455, -0.059)), Vector((bx, 0.455, -0.025)), 0.0044, 0.0044, 14)
-        add_hex_bolt(bm_st, Vector((bx, 0.455, -0.059)), Vector((bx, 0.455, -0.064)), 0.0068, segments=6)
-        add_hex_bolt(bm_st, Vector((bx, 0.455, -0.025)), Vector((bx, 0.455, -0.020)), 0.0068, segments=6)
+        add_tube_between(bm_br, Vector((bx, 0.300, -0.052)), Vector((bx, 0.300, -0.032)), 0.0076, 0.0076, 20)
+        add_tube_between(bm_dk, Vector((bx, 0.300, -0.059)), Vector((bx, 0.300, -0.025)), 0.0044, 0.0044, 14)
+        add_hex_bolt(bm_st, Vector((bx, 0.300, -0.059)), Vector((bx, 0.300, -0.064)), 0.0068, segments=6)
+        add_hex_bolt(bm_st, Vector((bx, 0.300, -0.025)), Vector((bx, 0.300, -0.020)), 0.0068, segments=6)
 
     objs = [
         finalize_object("ColSteel", bm_st, mat_steel, smooth=True, edge_split_deg=38.0, auto_uv_scale=4.5),
@@ -647,7 +660,8 @@ def build_tie_rod():
     mat_red = _make_pbr_metal_mat("RodCollar", (0.86, 0.12, 0.12), metallic=0.70, rough_base=0.24)
     mat_brass = _make_pbr_metal_mat("RodBrass", (0.80, 0.64, 0.25), metallic=0.90, rough_base=0.26)
 
-    half_l = 0.195
+    # Nominal length = 0.485 m (matches TIE_ROD_NOMINAL_LEN in kart_controller.gd)
+    half_l = 0.2425
     bm_alu = bmesh.new()
     bm_dk = bmesh.new()
     bm_rd = bmesh.new()
@@ -844,3 +858,4 @@ def build_pedal(filename, is_gas=True):
     ]
     joined = join_objects(objs, "KartPedal")
     export_selected_glb(filename, [joined])
+
