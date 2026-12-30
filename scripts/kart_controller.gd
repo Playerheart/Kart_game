@@ -15,9 +15,9 @@ const REAR_WHEEL_POS_R := Vector3(0.550, 0.145, 0.520)
 const WHEEL_OFFSET_FROM_KP: float = 0.068
 const KNUCKLE_BJ_IN_PIVOT_L := Vector3(0.002, 0.017, 0.085)
 const KNUCKLE_BJ_IN_PIVOT_R := Vector3(-0.002, 0.017, 0.085)
-const PITMAN_EAR_L := Vector3(-0.030, -0.042, -0.455)
-const PITMAN_EAR_R := Vector3(0.030, -0.042, -0.455)
-const TIE_ROD_NOMINAL_LEN: float = 0.390
+const PITMAN_EAR_L := Vector3(-0.030, -0.042, -0.300)
+const PITMAN_EAR_R := Vector3(0.030, -0.042, -0.300)
+const TIE_ROD_NOMINAL_LEN: float = 0.485
 
 const GRIP_OFFSET_L := Vector3(-0.165, 0.000, 0.008) # Хват 9 часов
 const GRIP_OFFSET_R := Vector3(0.165, 0.000, 0.008)  # Хват 3 часа
@@ -1317,5 +1317,3 @@ func get_speed_kmh() -> float:
 
 func get_side_slip() -> float:
 	return absf(current_side_speed)
-
-Если нужно синхронизировать и верхнюю опору рулевой колонки в build_kart.py — напиши «далее».
